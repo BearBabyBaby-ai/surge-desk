@@ -15,7 +15,8 @@ function no(m){const a=[...wins('fence.html'),...wins('capsule.html'),...wins('s
 const match=async()=>{const l=(await D.items()).map(i=>i.name).sort(),s=Object.entries(await state()).filter(([k])=>k.startsWith('桌面・')).flatMap(x=>x[1]).sort();return JSON.stringify(l)===JSON.stringify(s)?l.length:0};
 app.whenReady().then(async()=>{try{
  const t=await until(()=>hid(true),25000);ok(!!t,'開啟後自動收好並隱藏原圖示 ms',t);
- if(MODE==='quit'){await sleep(1000);return app.quit()}
+ if(MODE==='quit'){await sleep(+process.env.WAIT||1000);return app.quit()}
+ if(MODE==='hang'){await sleep(1000);const k=require('koffi'),pid=(await D.state()).shell,o=k.load('kernel32.dll').func('intptr __stdcall OpenProcess(uint32 a,bool b,uint32 c)')(0x1FFFFF,false,pid),n=k.load('ntdll.dll');n.func('long __stdcall NtSuspendProcess(intptr h)')(o);const t0=Date.now();let gap=0,last=t0;const iv=setInterval(()=>{gap=Math.max(gap,Date.now()-last);last=Date.now()},50);await sleep(7000);clearInterval(iv);ok(gap<1500,'檔案總管卡住時程式不卡 最長停頓 ms',gap);fs.writeFileSync(OUT+'\\pid.txt',String(pid));app.on('quit',()=>console.log('結束花費 ms',Date.now()-t0-7000));return app.quit()}
  await sleep(1500);
  const st=await state();console.log(JSON.stringify(st));ok(await match(),'格子內容和桌面顯示的完全一致',await match());
  ok(!Object.values(st).flat().some(n=>/\.(lnk|url)$/i.test(n)),'捷徑名稱不帶副檔名');no('首次');
@@ -26,7 +27,7 @@ app.whenReady().then(async()=>{try{
  const d=app.getPath('desktop');fs.writeFileSync(d+'\\新來的.pdf','x');let u=await until(async()=>(await state())['桌面・文件'].some(n=>n.startsWith('新來的')));ok(u,'新增檔案即時出現 ms',u);
  fs.rmSync(d+'\\新來的.pdf');u=await until(async()=>!(await state())['桌面・文件'].some(n=>n.startsWith('新來的')));ok(u,'刪除檔案即時消失 ms',u);
  const n0=wins('fence.html').length;fs.renameSync(d+'\\壓縮.zip',d+'\\壓縮.mp4');ok(await until(async()=>!(await state())['桌面・壓縮檔']),'類型沒有項目時收掉格子');fs.renameSync(d+'\\壓縮.mp4',d+'\\壓縮.zip');ok(await until(async()=>((await state())['桌面・壓縮檔']||[]).length===1),'新類型自動多一格',[n0,wins('fence.html').length]);await sleep(600);no('增減格子後');ok(await hid(true),'期間桌面仍保持隱藏');
- const w0=wins('fence.html').find(w=>w.getTitle())||wins('fence.html')[0];w0.close();await sleep(500);ok(!w0.isDestroyed(),'分類格子不會被 Alt+F4 關掉');
+ const w0=wins('fence.html').slice(-2)[0];w0.close();await sleep(500);ok(!w0.isDestroyed(),'分類格子不會被 Alt+F4 關掉');
  item('顯示桌面原本圖示').click({checked:true});ok(await until(()=>hid(false)),'系統匣：顯示原圖示');ok(item('顯示桌面原本圖示').checked===true,'系統匣打勾');await sleep(6000);ok(await hid(false),'不會自己又藏起來');await ps('shot.ps1',OUT+'\\shown.png');
  item('顯示桌面原本圖示').click({checked:false});ok(await until(()=>hid(true)),'系統匣：再次隱藏');
  await sleep(5500);cp.execFileSync('node',[path.join(__dirname,'state.js'),'shown','toggle','右鍵選單打開'],{stdio:'inherit'});ok(await until(()=>cfg().iconsHide===false),'使用者自己從右鍵打開就照使用者的');await sleep(6000);ok(await hid(false),'維持使用者的選擇');

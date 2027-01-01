@@ -1,0 +1,1 @@
+const k=require('koffi');const o=k.load('kernel32.dll').func('intptr __stdcall OpenProcess(uint32 a,bool b,uint32 c)')(0x1FFFFF,false,+process.argv[2]);k.load('ntdll.dll').func('long __stdcall NtResumeProcess(intptr h)')(o);

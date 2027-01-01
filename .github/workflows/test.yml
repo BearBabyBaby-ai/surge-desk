@@ -29,10 +29,14 @@ jobs:
           node test/state.js hidden toggle 使用者先隱藏
           $env:MODE='quit'; run @()
           node test/state.js hidden x 結束後維持使用者的隱藏
+          node test/state.js shown toggle 使用者再打開
+          "--- 快速結束"
+          foreach($w in 1,150,400,900){ $env:WAIT=$w; run @(); node test/state.js shown x "快速結束後還原 $w" }
+          "--- 檔案總管卡住"
+          $env:MODE='hang'; run @(); node test/resume.js (Get-Content out/pid.txt); Start-Sleep 2
+          $env:MODE='quit'; $env:WAIT=1000; run @(); node test/state.js shown x 恢復後再開再關
+          foreach($n in 'first','restart'){ ./test/b64.ps1 "out/$n.png" }
           exit 0
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: "out-${{ strategy.job-index }}", path: out }
   installer:
     runs-on: windows-latest
     timeout-minutes: 20
@@ -48,7 +52,7 @@ jobs:
           function find(){ Get-ChildItem "$env:LOCALAPPDATA\Programs","$env:ProgramFiles" -Recurse -Filter SurgeDesk.exe -ErrorAction SilentlyContinue | Select -First 1 }
           function wait($want){ 1..25|%{ $s=(node test/state.js|Out-String); if($s -match "`"hidden`":$want"){return}; Start-Sleep 1 } }
           "--- 先裝 1.0.1"
-          $o=Get-ChildItem download -Filter *1.0.1.exe; Copy-Item $o.FullName old.exe; try{Start-Process "$pwd\old.exe" '/S' -Wait -ErrorAction Stop}catch{"$_"}; $e=find; $e.FullName
+          $o=Get-ChildItem download -Filter *1.0.1.exe; Copy-Item $o.FullName old.exe; try{Start-Process "$pwd\old.exe" '/S' -Wait -ErrorAction Stop}catch{"$_"}; "exit $LASTEXITCODE"; Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall','HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Get-ItemProperty | ? DisplayName -like '*Surge*' | Select DisplayName,UninstallString | Format-List; Get-ChildItem "$env:LOCALAPPDATA\Programs" | Select -Expand FullName; $e=find; $e.FullName
           Start-Process $e.FullName; Start-Sleep 12
           "--- 自動更新成新版"
           Start-Process "$pwd\dist\surge-desk-setup.exe" '/S --updated --force-run' -Wait; $e=find
@@ -65,8 +69,6 @@ jobs:
           Start-Process $un '/S' -Wait; Start-Sleep 12
           node test/state.js shown x 解除安裝後圖示還原
           if(Test-Path $e.FullName){"FAIL 檔案還在"}else{"PASS 已解除安裝"}
+          ./test/b64.ps1 out/installed.png
           "桌面項目 $((Get-ChildItem ([Environment]::GetFolderPath('Desktop'))).Count)"
           exit 0
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: out-inst, path: out }
