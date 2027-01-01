@@ -204,7 +204,7 @@ async function renderWeather(c, mode) {
     else {
       const at = pick ? w.days.findIndex((d) => d.key === pick) : 0, p = w.days[at], isNow = !pick || pick === w.today;
       const top = (code, big, desc) => h('div', { class: 'wnow' }, h('span', { html: WICON(code, mode === 'full' ? 60 : 46) }), h('div', null, h('div', { class: 'wtemp nw' }, big), h('div', { class: 'mut nw wdesc' }, desc)));
-      const now = !p && pick ? h('div', { class: 'mut wpad wnone', style: `min-height:${Math.max(0, tall - 28)}px` }, `${pick.slice(5)} 尚無資料`)
+      const now = !p && pick ? h('div', { class: 'mut wpad wnone', style: `min-height:${Math.max(0, tall - 24)}px` }, `${pick.slice(5)} 尚無資料`)
         : isNow ? top(w.code, w.temp + '°', `${w.text}　${w.wind}　體感 ${w.feel}°`) : top(p.code, `${p.min}–${p.max}°`, `${p.date}　${p.text}　${p.wind}`);
       const days = h('div', { class: 'wdays' });
       const from = pick ? at : w.days.findIndex((d) => d.key > w.today); // 點了日期就從那一天開始，沒點就從明天開始
