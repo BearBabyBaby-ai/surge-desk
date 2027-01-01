@@ -131,7 +131,7 @@ function cells(fences, minis = 0) {
 // 不能壓到的框框：其他格子、上方膠囊條、右側常駐小工具
 function obstacles(exceptId) {
   const out = bars();
-  for (const [id, w] of fenceWins) if (id !== exceptId && !w.isDestroyed()) out.push(w.getBounds());
+  for (const [id, w] of fenceWins) if (id !== exceptId && !w.isDestroyed()) out.push(spot.get(id) || w.getBounds());
   return out;
 }
 function bars() {
@@ -249,8 +249,8 @@ function putFence(id, b) {
 function settle(id) {
   const win = fenceWins.get(id);
   if (!win || win.isDestroyed()) return;
-  const b = win.getBounds();
-  const p = layout.nearestFree(b, obstacles(id), areaOf(b)) || spot.get(id);
+  const c = win.getBounds(), s = spot.get(id) || c, b = { x: c.x, y: c.y, width: s.width, height: s.height }; // 大小照記住的，螢幕縮放的進位才不會越拖越大
+  const p = layout.nearestFree(b, obstacles(id), areaOf(b)) || s;
   putFence(id, p);
   saveBounds(id, p);
 }
@@ -280,6 +280,7 @@ function unwatchFence(id) { for (const w of watchers.get(id) || []) { try { w.cl
 function createFence(f, b) {
   spot.set(f.id, b);
   const win = baseWin({ ...b });
+  win.setBounds(b); // 螢幕有縮放時，新視窗會比指定的大一點，再設一次才準
   win.loadFile(page('fence.html'), { query: { id: f.id } });
   win.once('ready-to-show', () => { win.showInactive(); win32.pinToDesktop(win); });
   win.on('system-context-menu', (e) => { e.preventDefault(); fenceMenu(win, f.id); });

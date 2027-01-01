@@ -61,7 +61,7 @@
 .cnav.ctoday { font-size: var(--f-small); }
 .lgrid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; padding: 6px 10px 0; }
 .lwk { text-align: center; font-size: var(--f-small); color: var(--mut); height: 20px; line-height: 20px; }
-.lcell { height: 38px; padding: 2px 1px 0; border: 0; border-radius: 10px; background: rgba(255,255,255,.82); display: flex; flex-direction: column; align-items: center; cursor: pointer; overflow: hidden; }
+.lcell { height: 34px; padding: 1px 1px 0; border: 0; border-radius: 10px; background: rgba(255,255,255,.82); display: flex; flex-direction: column; align-items: center; cursor: pointer; overflow: hidden; }
 .lcell .ld { font-size: 14px; line-height: 17px; }
 .lcell .ll { font-size: 11px; line-height: 12px; text-align: center; width: 100%; word-break: break-all; }
 .lcell .ll.long { font-size: 10px; line-height: 11px; letter-spacing: -.4px; }

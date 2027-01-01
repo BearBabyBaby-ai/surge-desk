@@ -18,10 +18,11 @@ function no(m){const a=[...wins('fence.html'),...wins('capsule.html'),...wins('s
 const same=(a,b)=>['x','y','width','height'].every(k=>Math.abs(a[k]-b[k])<=2);
 app.whenReady().then(async()=>{try{
  await until(()=>wins('fence.html').length>=8,25000);await sleep(4000);
+ const drag=async(x,Y,X2,Y2)=>{const p=screen.dipToScreenPoint({x:Math.round(x),y:Math.round(Y)}),q=screen.dipToScreenPoint({x:Math.round(X2),y:Math.round(Y2)});await new Promise(r=>cp.execFile('node',[path.join(__dirname,'mouse.js'),p.x,p.y,q.x,q.y],(e,o,er)=>{console.log('滑鼠',(o||'').trim(),er||'');r()}));await sleep(1000)};
  const side=()=>wins('side.html')[0],cap=()=>wins('capsule.html')[0];
  const cell=d=>js(side(),`[...document.querySelectorAll('.lcell')][${d-1}].innerText.replace(/\\s+/g,' ')`);
- if(MODE==='again'){ok(await until(async()=>(await cell(12)).includes('乙生日')),'重開後自動連雲端',await cell(12));ok(wins('fence.html').filter(w=>w.getBounds().height<70).length===1,'重開後縮小的還是縮小');no('重開後');
-  await js(wins('fence.html').find(w=>w.getBounds().height<70),"document.getElementById('mm').click()");await sleep(600);ok(!wins('fence.html').some(w=>w.getBounds().height<70),'重開後能放大');no('重開後放大');
+ if(MODE==='again'){ok(await until(async()=>(await cell(12)).includes('乙生日')),'重開後自動連雲端',await cell(12));const mi=cfg().fences.filter(f=>f.min).length;ok(mi>0&&wins('fence.html').filter(w=>w.getBounds().height<70).length===mi,'重開後縮小的還是縮小',mi);no('重開後');
+  const mw1=wins('fence.html').find(w=>w.getBounds().height<70);await js(mw1,"document.getElementById('mm').click()");await sleep(600);ok(mw1.getBounds().height>=70,'重開後能放大');no('重開後放大');
   const s=await js(side(),"sd.invoke('settings:do','unlink')");await sleep(500);ok(!(await cell(12)).includes('生日')&&!cfg().calLink,'取消連結後生日消失');return app.quit()}
  if(MODE==='files'){
   const d=app.getPath('desktop'),nf=path.join(app.getPath('home'),'我的資料');fs.mkdirSync(nf,{recursive:true});fs.writeFileSync(path.join(nf,'裡面.txt'),'1');fs.writeFileSync(path.join(nf,'報告 2.pdf'),'原本的');pick=[nf];await js(cap(),"sd.invoke('settings:do','addFence')");
@@ -76,7 +77,6 @@ app.whenReady().then(async()=>{try{
  await js(mw(),"[...document.querySelectorAll('.mrow')].find(x=>x.innerText.startsWith('C')).click()");await sleep(1200);await js(mw(),"[...document.querySelectorAll('.mrow')].find(x=>x.innerText.startsWith('A')).querySelector('.tdel').click()");await sleep(700);ok((await js(mw(),"document.querySelectorAll('.mrow').length"))===3&&fs.existsSync(A)&&(await cur()).startsWith('C')&&(await state()).playing,'移出歌單不影響播放、檔案還在');
  pick=[A];await js(mw(),"[...document.querySelectorAll('.btn')].find(x=>x.textContent==='開啟檔案').click()");ok(await until(async()=>(await cur()).startsWith('A'),6000),'開啟檔案就播');await js(cap(),"sd.invoke('store:set','musicLoop','all')");await sleep(300);if((await state()).playing)await js(cap(),"sd.invoke('music:cmd',{op:'toggle'})");for(const w of wins('music.html'))w.hide();
  // 縮小、拖曳、放大
- const drag=async(x,Y,X2,Y2)=>{const p=screen.dipToScreenPoint({x:Math.round(x),y:Math.round(Y)}),q=screen.dipToScreenPoint({x:Math.round(X2),y:Math.round(Y2)});await new Promise(r=>cp.execFile('node',[path.join(__dirname,'mouse.js'),p.x,p.y,q.x,q.y],(e,o,er)=>{console.log('滑鼠',(o||'').trim(),er||'');r()}));await sleep(1000)};
  const F=wins('fence.html'),f=F[0],b0=f.getBounds(),others=F.slice(1).map(w=>w.getBounds());await js(f,"document.getElementById('mm').click()");await sleep(700);const m0=f.getBounds();ok(Math.abs(m0.height-58)<2&&m0.width<=221&&m0.width<=b0.width+1,'縮小只剩標題',m0);no('縮小後');
  const W=screen.getPrimaryDisplay().workArea;await drag(m0.x+90,m0.y+29,W.x+W.width*0.35+90,W.y+W.height-40);const m1=f.getBounds();ok(Math.hypot(m1.x-m0.x,m1.y-m0.y)>60,'縮小後能拖走',[m0,m1]);no('拖走後');
  await js(f,"document.getElementById('mm').click()");await sleep(700);ok(same(f.getBounds(),b0),'放大回原位置和大小',[b0,f.getBounds()]);no('放大後');ok(F.slice(1).every((w,i)=>same(w.getBounds(),others[i])),'別的框框沒動');
@@ -90,7 +90,7 @@ app.whenReady().then(async()=>{try{
  ok(await until(async()=>await js(P(),"document.querySelectorAll('.tool').length")>10,45000),'常用功能載入');const names=await js(P(),"[...document.querySelectorAll('.tool')].map(x=>x.innerText.trim()).join()");console.log('功能',names);
  for(const k of ['Word','Excel','Photoshop','Illustrator','Notepad++'])ok(names.includes(k)===(k!=='Illustrator'),k+(k==='Illustrator'?' 沒裝不顯示':' 有裝會顯示'));ok(await js(P(),"[...document.querySelectorAll('.tool img')].every(i=>i.naturalWidth>0)"),'程式圖示都有');
  const box=()=>js(P(),"[...document.querySelectorAll('.w-music .mlist,.w-music .mlh')].map(x=>x.offsetHeight).join()");const h0=await box();await js(P(),"[...document.querySelectorAll('.w-music .btn')].find(x=>x.textContent==='歌單').click()");await sleep(200);ok(h0==='0,0'&&!/^0|,0$/.test(await box()),'小工具歌單平常收起、按鈕展開',[h0,await box()]);await js(P(),"[...document.querySelectorAll('.w-music .btn')].find(x=>x.textContent==='歌單').click()");
- console.log('面板高度',await js(P(),"(()=>{const g=document.querySelector('.grid');return g.scrollHeight+'/'+g.clientHeight})()"));await ps('shot.ps1',OUT+'\\new.png');
+ console.log('面板高度',await js(P(),"(()=>{const g=document.querySelector('.grid');return g.scrollHeight+'/'+g.clientHeight})()"));fs.writeFileSync(OUT+'\\new.png',(await P().webContents.capturePage()).toPNG());ok(await js(side(),"document.documentElement.scrollHeight-innerHeight")<=0,'右側一頁放得下（1080 以上）',await js(side(),"[...document.querySelectorAll('*')].map(e=>e.scrollHeight-e.clientHeight).filter(x=>x>4).join()"));
  const run=async(k,exe)=>{const had=(await sh('tasklist /fo csv')).toLowerCase().split(exe).length;await js(P(),`sd.invoke('tools:run',${JSON.stringify(k)})`);ok(await until(async()=>(await sh('tasklist /fo csv')).toLowerCase().split(exe).length>had,15000),'開啟 '+k)};
  await run('notepad','notepad');await run('notepad++','notepad++.exe');await run('taskmgr','taskmgr.exe');
  await js(P(),"sd.invoke('tools:run','shutdown')");await js(P(),"sd.invoke('tools:run','restart')");ok(asked.length===2,'關機、重新開機先問，取消就不動',asked);
