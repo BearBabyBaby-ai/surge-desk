@@ -1,7 +1,7 @@
 {
   "name": "surge-desk",
   "productName": "Surge 桌面",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "deskNative": 7,
   "description": "Surge 桌面：桌面收納格子、全磁碟搜尋、剪貼簿、桌面小工具",
   "main": "main.js",

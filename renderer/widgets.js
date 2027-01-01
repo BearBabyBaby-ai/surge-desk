@@ -376,12 +376,13 @@ async function bdayColors() {
   return map;
 }
 // 搶票：格子只寫「飛機搶票／船舶搶票」，完整名稱列在月曆下面的提示那塊；特殊日期只列在下面
-const tkLabel = (items) => { const s = new Set(items.filter((x) => x.kind === 'tk').map((x) => (/船|輪|艙/.test(x.name) ? '船舶' : '飛機'))); return s.size > 1 ? '機船搶票' : [...s][0] + '搶票'; };
+const isShip = (x) => /船|輪|艙/.test(x.name);
+const tkLabel = (items) => { const s = new Set(items.filter((x) => x.kind === 'tk').map((x) => (isShip(x) ? '船舶' : '飛機'))); return s.size > 1 ? '機船搶票' : [...s][0] + '搶票'; };
 const isInfo = (x) => x.kind === 'tk' || x.kind === 'sp';
 const infoName = (x) => x.name + (x.kind === 'tk' ? ' 搶票' : '');
 async function renderCalendar(c) {
   let colors = null;
-  const kindOf = (x) => x.kind + (x.kind === 'bday' ? ' bd' + (colors.get(who(x.name)) || 0) : '');
+  const kindOf = (x) => x.kind + (x.kind === 'bday' ? ' bd' + (colors.get(who(x.name)) || 0) : x.kind === 'tk' && isShip(x) ? ' ship' : '');
   let now = new Date(), y = now.getFullYear(), m = now.getMonth() + 1, pick = 0, seq = 0;
   const arrow = (t, label, n) => h('button', { class: 'cnav', 'aria-label': label, title: label, onclick: () => { const d = new Date(y, m - 1 + n, 1); y = d.getFullYear(); m = d.getMonth() + 1; pick = 0; draw(); } }, t);
   const back = h('button', { class: 'cnav ctoday', onclick: () => { y = now.getFullYear(); m = now.getMonth() + 1; pick = 0; draw(); } }, '今天');
