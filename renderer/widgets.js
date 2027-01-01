@@ -383,15 +383,17 @@ async function renderCalendar(c) {
   const back = h('button', { class: 'cnav ctoday', onclick: () => { y = now.getFullYear(); m = now.getMonth() + 1; pick = 0; draw(); } }, '今天');
   c.head.append(h('div', { class: 'cnavs' }, arrow('‹', '上個月', -1), back, arrow('›', '下個月', 1)));
   // 標題第二行：本日支出、本日收入；點了直接記一筆
-  const mon = (t) => { const v = h('span', { class: 'cv' }, '－'); return { v, b: h('button', { class: 'cm nw', title: `點一下記一筆${t}`, 'aria-label': `本日${t}，點一下記一筆`, onclick: () => needPw(() => addMoney(t, todayKey())) }, `本日${t} `, v) }; };
+  const dayOf = () => (pick ? `${y}/${pad2(m)}/${pad2(pick)}` : todayKey()); // 點了哪天就算哪天、記到那天
+  const mon = (t) => { const v = h('span', { class: 'cv' }, '－'), n = h('span', {}, `本日${t}`); return { t, v, n, b: h('button', { class: 'cm nw', title: `點一下記一筆${t}`, 'aria-label': `本日${t}，點一下記一筆`, onclick: () => { const k = dayOf(); needPw(() => addMoney(t, k)); } }, n, ' ', v) }; };
   const mOut = mon('支出'), mIn = mon('收入');
   c.head.after(h('div', { class: 'cmoney' }, mOut.b, h('span', { class: 'cbar' }, '│'), mIn.b));
-  const money = async () => { const r = await sd.invoke('web:money'), f = (v) => (v == null ? '－' : '$' + Number(v).toLocaleString()); mOut.v.textContent = f(r.out); mIn.v.textContent = f(r.inc); };
+  let mseq = 0;
+  const money = async () => { const my = ++mseq, k = dayOf(), r = await sd.invoke('web:money', k); if (my !== mseq) return; for (const x of [mOut, mIn]) { const l = (k === todayKey() ? '本日' : k.slice(5) + ' ') + x.t; x.n.textContent = l; x.b.setAttribute('aria-label', l + '，點一下記一筆'); } const f = (v) => (v == null ? '－' : '$' + Number(v).toLocaleString()); mOut.v.textContent = f(r.out); mIn.v.textContent = f(r.inc); };
   sd.on('web:changed', money); money();
   let told = null, last = { d: 0, t: 0 };
   const draw = async () => {
     const day = pick ? `${y}/${pad2(m)}/${pad2(pick)}` : null;
-    if (day !== told) { told = day; dispatchEvent(new CustomEvent('cal:pick', { detail: day })); } // 下面的天氣跟著換到那一天
+    if (day !== told) { told = day; money(); dispatchEvent(new CustomEvent('cal:pick', { detail: day })); } // 下面的天氣跟著換到那一天
     const my = ++seq, r = await sd.invoke('lunar:month', y, m);
     if (!colors) colors = await bdayColors();
     if (my !== seq) return;

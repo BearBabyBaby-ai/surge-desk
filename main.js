@@ -933,7 +933,7 @@ async function webTick() { // 收支每 5 分鐘重讀，別的地方記的也�
   clearTimeout(webTimer); webTimer = setTimeout(webTick, 5 * 60000);
 }
 const webTry = async (fn) => { try { return { ok: true, ...(await fn()) }; } catch (e) { return { error: zh(e, '沒有成功，請稍後再試'), pw: !!e.pw }; } };
-handle('web:money', () => webos.money());
+handle('web:money', (e, key) => webos.money(key));
 handle('web:meta', async () => { if (webos.on() && !webos.data) await webos.load().catch(() => {}); return webos.meta(); });
 handle('web:login', (e, pw) => webTry(async () => {
   if (!safeStorage.isEncryptionAvailable()) throw new Error('這台電腦無法加密保存，沒有連線');
