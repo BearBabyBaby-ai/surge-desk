@@ -1,6 +1,6 @@
 {
  "native": 7,
- "version": "1.0.7",
+ "version": "1.0.8",
  "files": {
   "capsule.html": "fd6e5370c746ef189ce3e23ea9a20a7296dde048931268e798a8f2c8f2703304",
   "capsule.js": "6da465d8f845e6b41c0614715292d14dce68b7a9346f8ac939163d3edad440c2",
@@ -140,7 +140,7 @@
   "tools.js": "0627096c9adfd28b5a72d6a3706e87f00a455ee794dd4363c69c36906022591d",
   "update.html": "a8da00392ea73f32a2bc236a5ed9a101d6f41320f3f2ecce504bf3ab90ac7107",
   "update.js": "778a99c95246b2dea73a22ad4e174082b5315668715f4811cb3f19af59627a36",
-  "widgets.css": "109ce27168bac36c926fab9b35716cc939fa6c2a184b7216acf60077c37235ac",
-  "widgets.js": "5ca4a73a0f6b83f3605c9c406239897adae3a681b854dddda829feb7ad9afeec"
+  "widgets.css": "61d5dc0835e6746f1ae11fdfb2fb3744d028a37581edf07c1ce81ccb5d9fd474",
+  "widgets.js": "10e0d291ea5356770ffc48a9270d162e65a8734f4763bdb606355074ee59f4b4"
  }
 }
