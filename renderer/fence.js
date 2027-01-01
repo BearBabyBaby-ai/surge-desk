@@ -9,7 +9,7 @@ async function load() {
   $('fence').className = 'fence card cat-' + info.color;
   $('ficon').innerHTML = ICON.folder;
   $('name').textContent = info.name;
-  $('path').textContent = '對應資料夾　' + info.folder;
+  $('path').textContent = info.cat ? '桌面同類型的項目，檔案留在桌面原位' : '對應資料夾　' + info.folder;
   $('path').title = info.folder;
   const head = $('head');
   head.querySelectorAll('.btn').forEach((b) => b.remove());
@@ -23,7 +23,7 @@ async function load() {
   body.innerHTML = '';
   if (items && items.error) { $('count').textContent = ''; body.append(h('div', { class: 'empty' }, items.error)); return; }
   $('count').textContent = items.length + ' 個';
-  if (!items.length) body.append(h('div', { class: 'empty' }, info.collect ? '按「收進散檔」把桌面檔案收進來' : '資料夾是空的'));
+  if (!items.length) body.append(h('div', { class: 'empty' }, info.collect ? '按「收進散檔」把桌面檔案收進來' : info.cat ? '桌面上沒有這類項目' : '資料夾是空的'));
   for (const it of items) {
     const img = h('img', { alt: '' });
     const t = h('div', { class: 'tile', title: `${it.name}\n修改時間 ${fmtDate(it.mtime)}${it.isDir ? '' : '\n大小 ' + fmtSize(it.size)}` }, img, h('div', { class: 'fn' }, it.name));

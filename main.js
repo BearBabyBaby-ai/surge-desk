@@ -12,6 +12,8 @@ const todoparse = require('./lib/todoparse');
 const id3 = require('./lib/id3');
 const ocr = require('./lib/ocr');
 const { collect } = require('./lib/collect');
+const { CATS, categoryOf } = require('./lib/category');
+const layout = require('./lib/layout');
 
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 
@@ -60,18 +62,51 @@ function fenceSize() {
   return { w: Math.round(clamp(a.width * 0.19, 260, 400)), h: Math.round(clamp((a.height - 110) / 2 - 16, 230, 440)) };
 }
 
-function arrange(fences) {
+// 格子可用範圍：避開上方膠囊條與右側常駐小工具
+function fenceArea() {
   const a = wa();
-  const { w, h } = fenceSize();
-  const gap = 16, top = 84, left = 24;
-  const regionW = a.width - sideWidth() - 56 - left;
-  const cols = Math.max(1, Math.floor((regionW + gap) / (w + gap)));
-  fences.forEach((f, i) => {
-    const c = i % cols, r = Math.floor(i / cols);
-    const x = left + c * (w + gap), y = top + r * (h + gap);
-    f.r = { x: x / a.width, y: y / a.height, w: w / a.width, h: h / a.height };
-  });
-  return fences;
+  return { x: a.x + 24, y: a.y + 84, width: a.width - sideWidth() - 80, height: a.height - 100 };
+}
+const MIN_FENCE = { w: 220, h: 160 };
+function setR(f, b) {
+  const a = wa();
+  f.r = { x: (b.x - a.x) / a.width, y: (b.y - a.y) / a.height, w: b.width / a.width, h: b.height / a.height };
+}
+
+function arrange(fences) {
+  const cells = layout.grid(fences.length, fenceArea(), fenceSize(), MIN_FENCE, 16);
+  if (cells) fences.forEach((f, i) => setR(f, cells[i]));
+  return !!cells;
+}
+
+// 不能壓到的框框：其他格子、上方膠囊條、右側常駐小工具
+function obstacles(exceptId) {
+  const out = [];
+  for (const [id, w] of fenceWins) if (id !== exceptId && !w.isDestroyed()) out.push(w.getBounds());
+  return out.concat(bars());
+}
+const bars = () => [capsuleWin, sideWin].filter((w) => w && !w.isDestroyed() && w.isVisible()).map((w) => w.getBounds());
+
+// 依序決定每個格子的位置，重疊的移到最近的空位
+function resolved(fences) {
+  const done = [], m = new Map();
+  for (const f of fences) {
+    const b = boundsOf(f);
+    const p = layout.nearestFree(b, done, wa()) || b;
+    done.push(p); m.set(f.id, p);
+  }
+  return m;
+}
+
+// 替新格子找空位；標準大小放不下就縮小；都放不下回傳 false
+function placeNew(f, placed) {
+  const area = fenceArea(), s = fenceSize();
+  for (const k of [1, 0.85, 0.7, 0]) {
+    const width = Math.round(Math.max(MIN_FENCE.w, s.w * k)), height = Math.round(Math.max(MIN_FENCE.h, s.h * k));
+    const p = layout.nearestFree({ x: area.x, y: area.y, width, height }, placed, area);
+    if (p) { setR(f, p); placed.push(p); return true; }
+  }
+  return false;
 }
 
 function boundsOf(f) {
@@ -85,32 +120,57 @@ function saveBounds(id, b) {
   const fences = store.get('fences', []);
   const f = fences.find((x) => x.id === id);
   if (!f) return;
-  const a = wa();
-  f.r = { x: (b.x - a.x) / a.width, y: (b.y - a.y) / a.height, w: b.width / a.width, h: b.height / a.height };
+  setR(f, b);
   store.set('fences', fences);
+}
+
+// 拖曳放開後：壓到別的框框就移到最近的空位，沒有空位就回到原本的位置
+function settle(f0, win) {
+  if (win.isDestroyed()) return;
+  const f = store.get('fences', []).find((x) => x.id === f0.id);
+  if (!f) return;
+  const b = win.getBounds();
+  const p = layout.nearestFree(b, obstacles(f.id), wa()) || boundsOf(f);
+  if (p.x !== b.x || p.y !== b.y) win.setBounds(p);
+  saveBounds(f.id, p);
+}
+
+// 分類格子看的是桌面（自己的桌面＋所有使用者共用的桌面），一般格子看對應資料夾
+function foldersOf(f) {
+  if (!f.cat) return [f.folder];
+  const list = [app.getPath('desktop')];
+  const pub = process.env.PUBLIC && path.join(process.env.PUBLIC, 'Desktop');
+  if (pub && fs.existsSync(pub)) list.push(pub);
+  return list;
 }
 
 const watchers = new Map();
 function watchFence(f) {
   unwatchFence(f.id);
-  try {
-    fs.mkdirSync(f.folder, { recursive: true });
-    let t = null;
-    const w = fs.watch(f.folder, () => {
-      clearTimeout(t);
-      t = setTimeout(() => { const win = fenceWins.get(f.id); if (win && !win.isDestroyed()) win.webContents.send('fence:changed'); }, 400);
-    });
-    watchers.set(f.id, w);
-  } catch (e) {}
+  const list = [];
+  let t = null;
+  const changed = () => {
+    clearTimeout(t);
+    t = setTimeout(() => { const win = fenceWins.get(f.id); if (win && !win.isDestroyed()) win.webContents.send('fence:changed'); }, 400);
+  };
+  for (const dir of foldersOf(f)) {
+    try {
+      if (!f.cat) fs.mkdirSync(dir, { recursive: true });
+      const w = fs.watch(dir, changed);
+      w.on('error', () => {});
+      list.push(w);
+    } catch (e) {}
+  }
+  watchers.set(f.id, list);
 }
-function unwatchFence(id) { const w = watchers.get(id); if (w) { try { w.close(); } catch (e) {} watchers.delete(id); } }
+function unwatchFence(id) { for (const w of watchers.get(id) || []) { try { w.close(); } catch (e) {} } watchers.delete(id); }
 
-function createFence(f) {
-  const win = baseWin({ ...boundsOf(f), minWidth: 220, minHeight: 160 });
+function createFence(f, b) {
+  const win = baseWin({ ...(b || boundsOf(f)), minWidth: 220, minHeight: 160 });
   win.loadFile(path.join(RENDER, 'fence.html'), { query: { id: f.id } });
   win.once('ready-to-show', () => { win.showInactive(); win32.pinToDesktop(win); });
   let mt = null;
-  win.on('moved', () => { clearTimeout(mt); mt = setTimeout(() => saveBounds(f.id, win.getBounds()), 200); });
+  win.on('moved', () => { clearTimeout(mt); mt = setTimeout(() => settle(f, win), 200); });
   win.on('system-context-menu', (e) => { e.preventDefault(); fenceMenu(win, f.id); });
   win.on('closed', () => { fenceWins.delete(f.id); unwatchFence(f.id); });
   fenceWins.set(f.id, win);
@@ -118,7 +178,8 @@ function createFence(f) {
 }
 
 function layoutAll() {
-  for (const f of store.get('fences', [])) { const w = fenceWins.get(f.id); if (w && !w.isDestroyed()) w.setBounds(boundsOf(f)); }
+  const fences = store.get('fences', []), at = resolved(fences);
+  for (const f of fences) { const w = fenceWins.get(f.id); if (w && !w.isDestroyed()) w.setBounds(at.get(f.id)); }
   placeSide(); placeCapsule();
 }
 
@@ -147,12 +208,13 @@ function fenceMenu(win, id) {
   Menu.buildFromTemplate([
     { label: '重新命名', click: () => win.webContents.send('fence:rename') },
     { label: '顏色', submenu: COLORS.map((c) => ({ label: COLOR_NAME[c], type: 'radio', checked: f.color === c, click: () => upd((x) => { x.color = c; }) })) },
-    { label: '開啟對應資料夾', click: () => shell.openPath(f.folder) },
-    { label: '更換對應資料夾…', click: async () => {
+    { label: f.cat ? '開啟桌面資料夾' : '開啟對應資料夾', click: () => shell.openPath(f.folder) },
+    { label: '更換對應資料夾…', visible: !f.cat, click: async () => {
       const r = await dialog.showOpenDialog({ properties: ['openDirectory'], defaultPath: f.folder });
       if (!r.canceled && r.filePaths[0]) { upd((x) => { x.folder = r.filePaths[0]; }); watchFence(f); }
     } },
     { type: 'separator' },
+    { label: '一鍵收納（桌面同類型放同一格）', click: tidy },
     { label: '移除這個格子（資料夾和檔案不動）', click: () => {
       store.set('fences', fences.filter((x) => x.id !== id));
       win.close();
@@ -166,15 +228,58 @@ async function addFence() {
   const fences = store.get('fences', []);
   const used = new Set(fences.map((f) => f.color));
   const f = { id: uid(), name: path.basename(r.filePaths[0]) || r.filePaths[0], folder: r.filePaths[0], color: COLORS.find((c) => !used.has(c)) || 'k' };
-  const a = wa(); const { w, h } = fenceSize();
-  f.r = { x: 24 / a.width, y: 84 / a.height, w: w / a.width, h: h / a.height };
-  fences.push(f);
+  addAndPlace(fences, [f]);
+}
+
+// 把新格子放進空位；空位不夠就全部重新排列
+function addAndPlace(fences, added) {
+  const placed = [...resolved(fences).values(), ...bars()];
+  const ok = added.every((f) => placeNew(f, placed));
+  fences.push(...added);
+  if (!ok) arrange(fences);
   store.set('fences', fences);
-  createFence(f);
+  for (const f of added) createFence(f);
+  if (!ok) layoutAll();
+}
+
+// 列出桌面上某一類的項目；不給類別就全部
+const skipName = (n) => /^(desktop\.ini|thumbs\.db)$/i.test(n) || n.startsWith('~$') || n.startsWith('.');
+async function listFolder(f) {
+  const out = [];
+  let okDirs = 0;
+  for (const dir of foldersOf(f)) {
+    let ents = [];
+    try { ents = await fs.promises.readdir(dir, { withFileTypes: true }); okDirs++; } catch (e) { continue; }
+    for (const d of ents) {
+      if (skipName(d.name) || (f.cat && f.cat !== '*' && categoryOf(d.name, d.isDirectory()) !== f.cat)) continue;
+      out.push({ name: d.name, path: path.join(dir, d.name), isDir: d.isDirectory() });
+    }
+  }
+  return okDirs ? out : null;
+}
+
+// 一鍵收納：桌面上同類型的項目放進同一個格子。檔案留在桌面原位，不搬、不刪。
+let tidying = false;
+async function tidy() {
+  if (tidying) return;
+  tidying = true;
+  try {
+    const items = (await listFolder({ cat: '*' })) || [];
+    const have = new Set(items.map((i) => categoryOf(i.name, i.isDir)));
+    let fences = store.get('fences', []);
+    for (const f of fences.filter((x) => x.cat && !have.has(x.cat))) { const w = fenceWins.get(f.id); fenceWins.delete(f.id); if (w && !w.isDestroyed()) w.close(); }
+    fences = fences.filter((x) => !x.cat || have.has(x.cat));
+    const added = CATS.filter((c) => have.has(c.key) && !fences.some((f) => f.cat === c.key))
+      .map((c) => ({ id: uid(), name: '桌面・' + c.name, folder: app.getPath('desktop'), color: c.color, cat: c.key }));
+    addAndPlace(fences, added);
+    broadcast('fence:changed');
+    if (!items.length) dialog.showMessageBox({ type: 'info', title: 'Surge 桌面', message: '桌面上沒有可以收納的項目', buttons: ['知道了'] });
+  } finally { tidying = false; }
 }
 
 function rearrange() {
-  const fences = arrange(store.get('fences', []));
+  const fences = store.get('fences', []);
+  arrange(fences);
   store.set('fences', fences);
   layoutAll();
 }
@@ -400,6 +505,7 @@ function buildTray() {
     { label: '剪貼簿（Alt+V）', click: toggleClip },
     { label: '小工具（F7）', click: () => togglePanel() },
     { type: 'separator' },
+    { label: '一鍵收納（桌面同類型放同一格）', click: tidy },
     { label: '新增收納格子…', click: addFence },
     { label: '收進桌面散檔', click: () => startCollect() },
     { label: '重新排列格子', click: rearrange },
@@ -424,15 +530,13 @@ handle('fence:info', (e, id) => {
 handle('fence:items', async (e, id) => {
   const f = store.get('fences', []).find((x) => x.id === id);
   if (!f) return [];
-  let ents = [];
-  try { ents = await fs.promises.readdir(f.folder, { withFileTypes: true }); } catch (err) { return { error: '找不到對應資料夾' }; }
+  const list = await listFolder(f);
+  if (!list) return { error: '找不到對應資料夾' };
   const out = [];
-  for (const d of ents) {
-    if (/^(desktop\.ini|thumbs\.db)$/i.test(d.name) || d.name.startsWith('~$') || d.name.startsWith('.')) continue;
-    const p = path.join(f.folder, d.name);
+  for (const d of list) {
     let st = null;
-    try { st = await fs.promises.stat(p); } catch (err) {}
-    out.push({ name: d.name, path: p, isDir: d.isDirectory(), size: st ? st.size : 0, mtime: st ? st.mtimeMs : 0 });
+    try { st = await fs.promises.stat(d.path); } catch (err) {}
+    out.push({ ...d, size: st ? st.size : 0, mtime: st ? st.mtimeMs : 0 });
   }
   out.sort((a, b) => (b.isDir - a.isDir) || a.name.localeCompare(b.name, 'zh-Hant', { numeric: true }));
   return out;
@@ -451,7 +555,7 @@ handle('fence:resize', (e, id, b) => {
   const win = BrowserWindow.fromWebContents(e.sender);
   if (!win) return;
   const a = wa();
-  const nb = { x: b.x, y: b.y, width: Math.round(clamp(b.width, 220, a.width)), height: Math.round(clamp(b.height, 160, a.height)) };
+  const nb = layout.limitResize(win.getBounds(), { width: Math.round(clamp(b.width, MIN_FENCE.w, a.width)), height: Math.round(clamp(b.height, MIN_FENCE.h, a.height)) }, obstacles(id), a);
   win.setBounds(nb);
   saveBounds(id, nb);
 });
@@ -511,12 +615,13 @@ handle('player:tracks', () => tracks.map((t) => t.file));
 // ───── 啟動 ─────
 app.whenReady().then(() => {
   store = new Store(app.getPath('userData'));
-  if (!store.get('fences')) store.set('fences', arrange(defaultFences()));
+  if (!store.get('fences')) { const d = defaultFences(); arrange(d); store.set('fences', d); }
   const tess = app.isPackaged ? path.join(process.resourcesPath, 'tessdata') : path.join(__dirname, 'tessdata');
   ocr.init(tess, path.join(app.getPath('userData'), 'tess-cache'));
   loadClips();
   scanMusic();
-  for (const f of store.get('fences', [])) createFence(f);
+  const first = store.get('fences', []), at = resolved(first);
+  for (const f of first) createFence(f, at.get(f.id));
   createCapsule();
   createSide();
   createPlayer();
