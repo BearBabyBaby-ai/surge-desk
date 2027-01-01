@@ -528,11 +528,16 @@ function putCapsule(b) {
   const c = capsuleWin.getBounds();
   if (c.x !== b.x || c.y !== b.y || c.width !== b.width || c.height !== b.height) capsuleWin.setBounds(b);
 }
+// 拖曳中：跟著滑鼠走（ox、oy 是按下的位置）
+function dragCapsule(ox, oy) {
+  if (!capsuleWin || capsuleWin.isDestroyed() || !capSpot) return;
+  const c = screen.getCursorScreenPoint();
+  capsuleWin.setBounds({ x: Math.round(c.x - ox), y: Math.round(c.y - oy), width: capSpot.width, height: capSpot.height });
+}
 // 拖曳放開後：附近有空位就靠過去；沒有就留在放開的地方，由格子讓開。不會壓到小工具或格子
 function settleCapsule() {
   if (!capsuleWin || capsuleWin.isDestroyed() || !capSpot) return;
   const now = capsuleWin.getBounds();
-  if (Math.abs(now.x - capSpot.x) < 2 && Math.abs(now.y - capSpot.y) < 2) return; // 不是使用者拖的
   const b = { x: now.x, y: now.y, width: capSpot.width, height: capSpot.height };
   const s = areaOf(now), side = sideBounds(), sides = side ? [side] : [];
   const p = layout.nearestFree(b, [...sides, ...[...fenceWins.values()].filter((w) => !w.isDestroyed()).map((w) => w.getBounds())], s);
@@ -547,8 +552,6 @@ function settleCapsule() {
 function createCapsule() {
   capsuleWin = baseWin({ width: 640, height: 68 });
   placeCapsule();
-  let mt = null;
-  capsuleWin.on('moved', () => { clearTimeout(mt); mt = setTimeout(settleCapsule, 200); });
   capsuleWin.on('system-context-menu', (e) => e.preventDefault());
   capsuleWin.loadFile(page('capsule.html'));
   capsuleWin.once('ready-to-show', () => { placeCapsule(); capsuleWin.showInactive(); win32.pinToDesktop(capsuleWin); });
@@ -866,6 +869,8 @@ handle('weather:get', async (e, force) => {
 handle('weather:find', async (e, name) => { try { return await weather.findCity(name); } catch (err) { return []; } });
 
 handle('capsule:width', (e, w) => { placeCapsule(w); layoutFences(); });
+handle('capsule:drag', (e, ox, oy) => dragCapsule(ox, oy));
+handle('capsule:drop', (e, ox, oy) => { dragCapsule(ox, oy); settleCapsule(); });
 handle('panel:toggle', (e, focus) => togglePanel(focus));
 handle('popup:hide', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w) w.hide(); });
 
