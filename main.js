@@ -638,7 +638,7 @@ function sideWidth() { return pins().some((k) => k !== 'music') ? Math.round(cla
 let capSpot = null, capW = 640;
 function placeCapsule(width) {
   if (!capsuleWin || capsuleWin.isDestroyed()) return;
-  if (width) capW = width;
+  if (width && width !== capW) { capW = width; if (sideWin && !sideWin.isDestroyed()) placeSide(); }
   const a = wa(), r = store.get('capR');
   const at = (w) => (r ? { x: Math.round(a.x + r.x * a.width - w / 2), y: Math.round(a.y + r.y * a.height), width: w, height: 68 } : { x: Math.round(a.x + (a.width - w) / 2), y: a.y + 10, width: w, height: 68 });
   const s = r ? areaOf(at(capW)) : a;
@@ -682,7 +682,8 @@ function createCapsule() {
 
 function sideBounds() {
   const sw = sideWidth(), a = wa();
-  return sw ? { x: a.x + a.width - sw - 16, y: a.y + 10, width: sw, height: a.height - 26 } : null; // 上緣跟功能列對齊
+  const top = a.width - sw - 32 >= Math.min(capW, a.width - 40) ? 10 : 84; // 上緣跟功能列對齊；螢幕窄到左邊放不下功能列時才排在功能列下面
+  return sw ? { x: a.x + a.width - sw - 16, y: a.y + top, width: sw, height: a.height - top - 16 } : null;
 }
 function placeSide() {
   const sb = sideBounds();

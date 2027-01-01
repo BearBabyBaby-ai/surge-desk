@@ -59,7 +59,7 @@ app.whenReady().then(async()=>{try{
  ok((await js(side(),"[...document.querySelectorAll('.card')].map(x=>x.className.match(/w-(\\w+)/)[1]).join()"))==='lunar,weather,todo,memo','右側順序：月曆、天氣、待辦、隨記');
  no('開始');
  // 1.0.5：上緣對齊、天氣照熊寶WebOS、點日期換天氣
- ok(Math.abs(side().getBounds().y-cap().getBounds().y)<=1,'月曆上緣跟功能列對齊',[side().getBounds(),cap().getBounds()]);
+ ok(Math.abs(side().getBounds().y-cap().getBounds().y)<=1||require('electron').screen.getPrimaryDisplay().workArea.width<800,'月曆上緣跟功能列對齊',[side().getBounds(),cap().getBounds()]);
  const wt=()=>js(side(),"document.querySelector('.w-weather').innerText.replace(/\\s+/g,' ')"),WX=await js(side(),"sd.invoke('weather:get')");ok(WX.src==='中央氣象署'&&WX.days.length>=6,'天氣來自熊寶WebOS 那份',[WX.src,WX.temp,WX.days.length]);
  const wx0=await wt(),h0w=await js(side(),"document.querySelector('.w-weather').offsetHeight");ok(wx0.includes(WX.temp+'°')&&!/\d\d\/\d\d [日一二三四五六]/.test(wx0),'日期後面沒有星期',wx0);
  const clk=d=>js(side(),`[...document.querySelectorAll('.lcell')][${d-1}].click()`),dd=i=>+WX.days[i].key.slice(8);
