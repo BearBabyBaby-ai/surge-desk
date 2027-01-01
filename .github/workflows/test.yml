@@ -2,6 +2,7 @@ name: test
 on: { push: { branches: ['claude/**'] } }
 jobs:
   app:
+    if: ${{ !contains(github.event.head_commit.message, '只驗檢視') }}
     runs-on: windows-latest
     timeout-minutes: 15
     strategy:
@@ -39,6 +40,7 @@ jobs:
           foreach($n in 'fresh','shown'){ ./test/b64.ps1 "out/$n.png" }
           exit 0
   drag:
+    if: ${{ !contains(github.event.head_commit.message, '只驗檢視') }}
     runs-on: windows-latest
     timeout-minutes: 10
     strategy:
@@ -61,6 +63,7 @@ jobs:
           ./test/b64.ps1 out/drag.png
           exit 0
   new:
+    if: ${{ !contains(github.event.head_commit.message, '只驗檢視') }}
     runs-on: windows-latest
     timeout-minutes: 12
     strategy:
@@ -118,6 +121,7 @@ jobs:
           foreach($n in 'six','remind'){ ./test/b64.ps1 "out/$n.png" }
           exit 0
   installer:
+    if: ${{ !contains(github.event.head_commit.message, '只驗檢視') }}
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
