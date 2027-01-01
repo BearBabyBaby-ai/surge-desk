@@ -1,0 +1,21 @@
+name: test
+on:
+  push:
+    branches: ['claude/**']
+jobs:
+  desktop:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - run: npm install --no-audit --no-fund
+      - shell: pwsh
+        run: |
+          Get-Process explorer -ErrorAction SilentlyContinue | Format-Table Id,SessionId
+          "me session $((Get-Process -Id $PID).SessionId)"
+          [Environment]::GetFolderPath('Desktop')
+          [IO.File]::WriteAllText("$env:USERPROFILE\Desktop\測試 a.txt", 'x')
+          New-Item -ItemType Directory "$env:USERPROFILE\Desktop\測試資料夾" | Out-Null
+          Start-Sleep 2
+          node test/probe.js
