@@ -332,7 +332,7 @@ async function readDesk() {
       for (const i of list) {
         if (!i.sys && skipName(path.basename(i.path))) continue;
         let isDir = i.folder;
-        if (!i.sys) try { isDir = (await fs.promises.stat(i.path)).isDirectory(); } catch (e) { isDir = i.folder && !path.extname(i.path); }
+        if (!i.sys) try { isDir = (await fs.promises.stat(i.path)).isDirectory(); } catch (e) { if (e.code === 'ENOENT') continue; isDir = i.folder && !path.extname(i.path); }
         items.push({ name: i.name, path: i.path, isDir: isDir && !i.sys, sys: i.sys, cat: i.sys ? 'app' : categoryOf(i.path, isDir) });
       }
       return { real: true, items };
@@ -427,8 +427,10 @@ async function pollDesk() {
   } finally { polling = false; }
 }
 function watchDesk() {
-  let t = null;
-  for (const d of deskDirs()) { try { fs.watch(d, () => { clearTimeout(t); t = setTimeout(async () => { await refreshing; refreshDesk(); }, 400); }).on('error', () => {}); } catch (e) {} }
+  // 檔案總管的清單會比檔案慢一點更新，所以變動後連看幾次
+  let t = [];
+  const again = async () => { await refreshing; refreshDesk(); };
+  for (const d of deskDirs()) { try { fs.watch(d, () => { t.forEach(clearTimeout); t = [300, 900, 1800, 3200, 5000].map((ms) => setTimeout(again, ms)); }).on('error', () => {}); } catch (e) {} }
   setInterval(pollDesk, 5000);
 }
 async function toggleIcons(hide) {
@@ -875,8 +877,10 @@ app.on('before-quit', (e) => {
   quitting = true;
   if (!store) return;
   store.flush();
-  if (restored || !store.get('iconsHiddenByUs')) return;
-  e.preventDefault(); // 先把桌面圖示還回去再結束
-  showIcons(3000).finally(() => { restored = true; app.quit(); });
+  if (restored) return;
+  e.preventDefault(); // 先把桌面圖示還回去，執行緒也收好再結束
+  showIcons(3000).then(() => desktop.close(2000)).finally(() => { restored = true; app.quit(); });
 });
-app.on('will-quit', () => { globalShortcut.unregisterAll(); U.installNow(false); if (desktop.stuck()) setTimeout(() => process.kill(process.pid), 1500).unref(); }); // 已下載好新版就在結束時安裝
+app.on('will-quit', () => { globalShortcut.unregisterAll(); U.installNow(false); }); // 已下載好新版就在結束時安裝
+
+app.on('quit', () => { if (desktop.stuck()) process.kill(process.pid); }); // 檔案總管卡住時不等它
