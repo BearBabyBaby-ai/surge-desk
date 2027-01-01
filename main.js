@@ -339,12 +339,14 @@ async function fileThumb(p, mtime) {
 // 框框的檢視、排序（名稱同 Surge）；沒設定就是中圖示、自己拖的順序
 const VIEWS = [['xl', '超大圖示'], ['lg', '大圖示'], ['md', '中圖示'], ['sm', '小圖示'], ['list', '清單'], ['detail', '詳細資料'], ['tiles', '並排'], ['content', '內容']];
 const SORTS = [['', '自訂（拖曳的順序）'], ['name', '名稱'], ['time', '修改日期'], ['type', '類型'], ['size', '大小']];
-function setFence(id, fn) {
+function setFence(id, fn, view) {
   const fences = store.get('fences', []), f = fences.find((x) => x.id === id);
   if (!f) return;
-  fn(f); store.set('fences', fences); remember(f); sendChanged(id);
+  fn(f); store.set('fences', fences); remember(f);
+  const w = fenceWins.get(id);
+  if (view && w && !w.isDestroyed()) w.webContents.send('fence:view', view); else sendChanged(id);
 }
-const viewItems = (f) => VIEWS.map(([k, n]) => ({ label: n, type: 'radio', checked: (f.view || 'md') === k, click: () => setFence(f.id, (x) => { x.view = k; }) }));
+const viewItems = (f) => VIEWS.map(([k, n]) => ({ label: n, type: 'radio', checked: (f.view || 'md') === k, click: () => setFence(f.id, (x) => { x.view = k; }, k) }));
 function sortItems(f) {
   const s = f.sort || {};
   return [...SORTS.map(([k, n]) => ({ label: n, type: 'radio', checked: (s.by || '') === k, click: () => setFence(f.id, (x) => { x.sort = k ? { by: k, desc: s.by === k ? !!s.desc : k === 'time' || k === 'size' } : null; }) })),
