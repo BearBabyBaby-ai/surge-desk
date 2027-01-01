@@ -485,8 +485,10 @@ async function moveItems(paths, toId, before, all) {
     l.splice(i < 0 ? l.length : i, 0, ...put);
     o[orderKey(to)] = l;
   });
-  await refreshSoon();
+  if (desk) { applyPlaced(); markCats(desk.real); } // 放開就先換位置，不等重新讀完桌面
   for (const f of store.get('fences', [])) sendChanged(f.id);
+  await refreshSoon();
+  for (const f of store.get('fences', [])) if (!f.cat) sendChanged(f.id);
   failBox('有項目沒有移動', bad);
 }
 async function refreshSoon() { if (refreshing) await refreshing; await refreshDesk(); }
@@ -510,11 +512,7 @@ async function doRefresh() {
   if (!d || quitting) return;
   desk = d;
   applyPlaced();
-  const changed = [];
-  for (const c of CATS) {
-    const rev = (d.real ? 'r' : 'f') + itemsOf(c.key).map((i) => i.path + '|' + i.name + '|' + i.isDir).sort().join('\n');
-    if (catRev.get(c.key) !== rev) { catRev.set(c.key, rev); changed.push(c.key); }
-  }
+  const changed = markCats(d.real);
   syncFences();
   for (const f of store.get('fences', [])) {
     const w = fenceWins.get(f.id);
@@ -522,6 +520,15 @@ async function doRefresh() {
     else if (f.cat && changed.includes(f.cat)) w.webContents.send('fence:changed');
   }
   await hideIcons();
+}
+// 記下每個分類現在有哪些項目，回傳有變動的分類
+function markCats(real) {
+  const changed = [];
+  for (const c of CATS) {
+    const rev = (real ? 'r' : 'f') + itemsOf(c.key).map((i) => i.path + '|' + i.name + '|' + i.isDir).sort().join('\n');
+    if (catRev.get(c.key) !== rev) { catRev.set(c.key, rev); changed.push(c.key); }
+  }
+  return changed;
 }
 
 // 每個分類格子都把自己的項目全部顯示出來了
