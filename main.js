@@ -326,7 +326,13 @@ async function readDesk() {
   if (desktop.ok) {
     try {
       let list = await desktop.items();
-      for (let i = 0; i < 4 && !list.length && files && files.length; i++) { await new Promise((ok) => setTimeout(ok, 400)); list = await desktop.items(); }
+      // 檔案總管重新整理的瞬間會是空的或不完整；原本有的項目不見了、檔案卻還在，就等一下再讀
+      const partial = () => {
+        if (!list.length) return !!(files && files.length);
+        const now = new Set(list.map((i) => i.path));
+        return !!(desk && desk.real && desk.items.some((i) => !now.has(i.path) && (i.sys || fs.existsSync(i.path))));
+      };
+      for (let i = 0; i < 4 && partial(); i++) { await new Promise((ok) => setTimeout(ok, 400)); list = await desktop.items(); }
       if (!list.length && files && files.length) return null; // 檔案總管正在重新整理，等下一次
       const items = [];
       for (const i of list) {
@@ -394,11 +400,19 @@ function allShown() {
     return !!(w && !w.isDestroyed() && w.isVisible() && s && s.rev === catRev.get(c.key) && s.count === n);
   });
 }
+// 我們隱藏之後又變成顯示（檔案總管沒重開過）：是使用者自己從右鍵選單打開的，照使用者的
+function userOpened(st) {
+  if (st.hidden || st.userHidden || !sawHidden || !st.shell || st.shell !== shellPid || !store.get('iconsHiddenByUs')) return false;
+  sawHidden = false;
+  store.set('iconsHiddenByUs', false); store.set('iconsHide', false); refreshTray();
+  return true;
+}
 let shellPid = 0, sawHidden = false; // 這次執行期間確認過已隱藏
 async function hideIcons() {
   if (quitting || !store.get('iconsHide', true) || !allShown()) return;
   let st;
   try { st = await desktop.state(); } catch (e) { return; }
+  if (userOpened(st)) return;
   shellPid = st.shell;
   if (st.hidden) sawHidden = true;
   if (st.hidden || quitting || !allShown()) return; // 已經是隱藏（含使用者自己關的）就不動
@@ -409,6 +423,7 @@ async function hideIcons() {
 // 只恢復我們隱藏的
 async function showIcons(ms) {
   if (!store.get('iconsHiddenByUs')) return;
+  sawHidden = false;
   try { await desktop.setHidden(false, ms); store.set('iconsHiddenByUs', false); store.flush(); } catch (e) { console.error('還原桌面圖示', e.message); }
 }
 let polling = false, tick = 0;
@@ -418,9 +433,7 @@ async function pollDesk() {
   try {
     if (desktop.ok && store.get('iconsHiddenByUs')) {
       const st = await desktop.state().catch(() => null);
-      if (st && !st.hidden && !st.userHidden && st.shell && st.shell === shellPid && sawHidden && store.get('iconsHiddenByUs')) { // 使用者自己從右鍵選單打開，照使用者的
-        store.set('iconsHiddenByUs', false); store.set('iconsHide', false); refreshTray();
-      }
+      if (st) userOpened(st);
       if (st && st.shell && st.shell !== shellPid) { shellPid = st.shell; sawHidden = false; for (const w of [...fenceWins.values()]) if (!w.isDestroyed()) win32.ownByDesktop(w); await refreshDesk(); }
     }
     if (++tick % 2 === 0) await refreshDesk();
