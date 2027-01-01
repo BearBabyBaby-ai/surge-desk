@@ -1,0 +1,70 @@
+name: test
+on: { push: { branches: ['claude/**'] } }
+jobs:
+  app:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix: { m: ['1024 768 1', '1366 768 1', '1920 1080 1', '1920 1080 1.25', '2560 1440 1.5'] }
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-audit --no-fund
+      - shell: powershell
+        run: |
+          $m='${{ matrix.m }}'.Split(' ')
+          ./test/res.ps1 $m[0] $m[1]
+          powershell -ExecutionPolicy Bypass -File test/seed.ps1
+          $env:OUT="$pwd\out"; mkdir out|Out-Null
+          $u="$env:APPDATA\Surge 桌面"; mkdir $u -Force|Out-Null
+          node -e "const os=require('os'),p=require('path'),fs=require('fs'),h=os.homedir();const r={x:.02,y:.1,w:.19,h:.4};const F=(name,folder,color,o)=>({id:name,name,folder:p.join(h,folder),color,r,...o});fs.writeFileSync(process.argv[1],JSON.stringify({fences:[F('文件','Documents','b'),F('圖片','Pictures','g'),F('下載','Downloads','o'),F('音樂','Music','p'),F('桌面散檔','桌面散檔','r',{collect:true}),F('我的格子','Documents','k')]}))" "$u\desk.json"
+          $b=(Get-ChildItem ([Environment]::GetFolderPath('Desktop'))).Name -join '|'
+          $env:MODE='main'
+          $a=@('.','-r',"$pwd\test\win.js",'--force-device-scale-factor='+$m[2])
+          node_modules\electron\dist\electron.exe -r "$pwd\test\win.js" "--force-device-scale-factor=$($m[2])" . 2>&1 | Out-String -Stream | Select-String -NotMatch 'ERROR:'
+          node test/state.js shown x 結束後圖示還原
+          if($b -ne ((Get-ChildItem ([Environment]::GetFolderPath('Desktop'))).Name -join '|')){"FAIL 桌面檔案有變"}else{"PASS 桌面檔案完全沒動"}
+          "--- 使用者本來就隱藏"
+          node test/state.js hidden toggle 使用者先隱藏
+          $env:MODE='quit'; node_modules\electron\dist\electron.exe -r "$pwd\test\win.js" . 2>&1 | Select-String 'PASS|FAIL'
+          node test/state.js hidden x 結束後維持使用者的隱藏
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "out-${{ strategy.job-index }}", path: out }
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-audit --no-fund
+      - run: npm run dist
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+      - shell: powershell
+        run: |
+          powershell -ExecutionPolicy Bypass -File test/seed.ps1; mkdir out|Out-Null
+          function find(){ Get-ChildItem "$env:LOCALAPPDATA\Programs","$env:ProgramFiles" -Recurse -Filter SurgeDesk.exe -ErrorAction SilentlyContinue | Select -First 1 }
+          function wait($want){ 1..25|%{ $s=(node test/state.js|Out-String); if($s -match "`"hidden`":$want"){return}; Start-Sleep 1 } }
+          "--- 先裝 1.0.1"
+          Start-Process (Get-ChildItem download\*1.0.1.exe).FullName '/S' -Wait; $e=find; $e.FullName
+          Start-Process $e.FullName; Start-Sleep 12
+          "--- 自動更新成新版"
+          Start-Process dist\surge-desk-setup.exe '/S --updated --force-run' -Wait; $e=find
+          (Get-Content "$($e.DirectoryName)\resources\app\package.json" -Raw | ConvertFrom-Json).version
+          wait 'true'; node test/state.js hidden x 更新後自動收好
+          (Get-Content "$env:APPDATA\Surge 桌面\desk.json" -Raw -Encoding UTF8 | ConvertFrom-Json).fences.name -join '、'
+          powershell -ExecutionPolicy Bypass -File test/shot.ps1 "$pwd\out\installed.png"
+          "--- 異常結束"
+          taskkill /f /im SurgeDesk.exe | Out-Null; Start-Sleep 2; node test/state.js hidden x 異常結束後還沒重開
+          Start-Process $e.FullName; Start-Sleep 12; node test/state.js hidden x 重開後
+          (Get-Content "$env:APPDATA\Surge 桌面\desk.json" -Raw -Encoding UTF8 | ConvertFrom-Json) | Select iconsHide,iconsHiddenByUs | Format-List
+          "--- 執行中直接解除安裝"
+          $un=(Get-ChildItem $e.DirectoryName -Filter 'Uninstall*.exe').FullName
+          Start-Process $un '/S' -Wait; Start-Sleep 12
+          node test/state.js shown x 解除安裝後圖示還原
+          if(Test-Path $e.FullName){"FAIL 檔案還在"}else{"PASS 已解除安裝"}
+          "桌面項目 $((Get-ChildItem ([Environment]::GetFolderPath('Desktop'))).Count)"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: out-inst, path: out }
