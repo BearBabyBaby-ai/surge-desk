@@ -123,18 +123,20 @@
 /* 生日每人一色 */
 .bday.bd0 { background: #fbe3c2; color: #b45a12; box-shadow: inset 0 0 0 1px #f08a5b; }
 .bday.bd1 { background: #ece4ff; color: #5f3dc4; box-shadow: inset 0 0 0 1px #9b85d6; }
-.bday.bd2 { background: #fdeb9c; color: #7a5f00; box-shadow: inset 0 0 0 1px #d9b400; }
-.bday.bd3 { background: #fddcd8; color: #b02a2a; box-shadow: inset 0 0 0 1px #ec6b62; }
-.bday.bd4 { background: #d8f1f5; color: #0b6475; box-shadow: inset 0 0 0 1px #4fb3c4; }
-.bday.bd5 { background: #e6d6c4; color: #664022; box-shadow: inset 0 0 0 1px #a47c55; }
-.bday.bd6 { background: #f0d9f2; color: #84308a; box-shadow: inset 0 0 0 1px #bf7ac4; }
-.bday.bd7 { background: #dfe3e6; color: #42484d; box-shadow: inset 0 0 0 1px #8d979f; }
-.bday.bd8 { background: #ffd0a6; color: #8f3f00; box-shadow: inset 0 0 0 1px #e07a1f; }
-.bday.bd9 { background: #dccfe0; color: #56386b; box-shadow: inset 0 0 0 1px #8f6ba3; }
+.bday.bd2 { background: #fddcd8; color: #b02a2a; box-shadow: inset 0 0 0 1px #ec6b62; }
+.bday.bd3 { background: #e6d6c4; color: #664022; box-shadow: inset 0 0 0 1px #a47c55; }
+.bday.bd4 { background: #f0d9f2; color: #84308a; box-shadow: inset 0 0 0 1px #bf7ac4; }
+.bday.bd5 { background: #dfe3e6; color: #42484d; box-shadow: inset 0 0 0 1px #8d979f; }
+.bday.bd6 { background: #ffd0a6; color: #8f3f00; box-shadow: inset 0 0 0 1px #e07a1f; }
+.bday.bd7 { background: #dccfe0; color: #56386b; box-shadow: inset 0 0 0 1px #8f6ba3; }
+.bday.bd8 { background: #fdeb9c; color: #7a5f00; box-shadow: inset 0 0 0 1px #d9b400; }
+.bday.bd9 { background: #d8f1f5; color: #0b6475; box-shadow: inset 0 0 0 1px #4fb3c4; }
 .lcell.lun .ll { color: #8a7458; }
 .lcell.term .ll { color: #0f7a68; }
-.lcell.tk .ll { color: #b8600f; }
-.crow.tk, .crow.sp { background: #fffaf0; color: #a85200; box-shadow: inset 0 0 0 1px #e0a768; }
+/* 飛機搶票金黃、船舶搶票青綠，格子與下面提示同色 */
+.lcell.tk, .crow.tk { background: #ffe48f; color: #664a00; box-shadow: inset 0 0 0 1px #d6a100; }
+.tk.ship { background: #bfe8ea; color: #0a4f58; box-shadow: inset 0 0 0 1px #2f9aa6; }
+.crow.sp { background: #fffaf0; color: #a85200; box-shadow: inset 0 0 0 1px #e0a768; }
 .crow.todo { background: #f0f4d8; color: #5d6b1e; box-shadow: inset 0 0 0 1px #a8b94a; }
 .w-lunar .nolist .lgrid { padding-bottom: 10px; }
 .lcell.today, .lcell.today .ll { background: var(--teal); color: #fff; }

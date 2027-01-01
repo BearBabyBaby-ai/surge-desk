@@ -376,12 +376,13 @@ async function bdayColors() {
   return map;
 }
 // 搶票：格子只寫「飛機搶票／船舶搶票」，完整名稱列在月曆下面的提示那塊；特殊日期只列在下面
-const tkLabel = (items) => { const s = new Set(items.filter((x) => x.kind === 'tk').map((x) => (/船|輪|艙/.test(x.name) ? '船舶' : '飛機'))); return s.size > 1 ? '機船搶票' : [...s][0] + '搶票'; };
+const isShip = (x) => /船|輪|艙/.test(x.name);
+const tkLabel = (items) => { const s = new Set(items.filter((x) => x.kind === 'tk').map((x) => (isShip(x) ? '船舶' : '飛機'))); return s.size > 1 ? '機船搶票' : [...s][0] + '搶票'; };
 const isInfo = (x) => x.kind === 'tk' || x.kind === 'sp';
 const infoName = (x) => x.name + (x.kind === 'tk' ? ' 搶票' : '');
 async function renderCalendar(c) {
   let colors = null;
-  const kindOf = (x) => x.kind + (x.kind === 'bday' ? ' bd' + (colors.get(who(x.name)) || 0) : '');
+  const kindOf = (x) => x.kind + (x.kind === 'bday' ? ' bd' + (colors.get(who(x.name)) || 0) : x.kind === 'tk' && isShip(x) ? ' ship' : '');
   let now = new Date(), y = now.getFullYear(), m = now.getMonth() + 1, pick = 0, seq = 0;
   const arrow = (t, label, n) => h('button', { class: 'cnav', 'aria-label': label, title: label, onclick: () => { const d = new Date(y, m - 1 + n, 1); y = d.getFullYear(); m = d.getMonth() + 1; pick = 0; draw(); } }, t);
   const back = h('button', { class: 'cnav ctoday', onclick: () => { y = now.getFullYear(); m = now.getMonth() + 1; pick = 0; draw(); } }, '今天');
@@ -421,11 +422,10 @@ async function renderCalendar(c) {
     const onDay = (t) => { const a = new Date(t.at); return !t.done && t.at && a.getFullYear() === y && a.getMonth() + 1 === m && a.getDate() === pick; };
     const todos = sel ? (await sd.invoke('store:get', 'todos', [])).filter(onDay).sort(byAt) : [];
     if (my !== seq) return;
-    // 點的那天列生日、節慶、搶票、特殊日期、待辦事項；都沒有就整行不顯示。沒點日期：最近的生日、節慶＋正在看的這個月還沒到的搶票、特殊日期
-    const t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()), coming = [];
-    for (const d of r.cells) { const n = Math.round((new Date(y, m - 1, d.d) - t0) / 864e5); if (n >= 0) for (const x of d.items) if (isInfo(x)) coming.push({ ...x, name: infoName(x), date: `${pad2(m)}/${pad2(d.d)}`, days: n }); }
-    const soon = [...r.next, ...coming].sort((a, b) => a.days - b.days);
-    const list = sel ? [...sel.items.filter((x) => x.kind === 'bday' || x.kind === 'fest' || isInfo(x)).map((x) => (isInfo(x) ? { ...x, name: infoName(x) } : x)), ...todos.map((t) => ({ kind: 'todo', name: t.text, n: t.hasTime ? fmtDate(t.at, true).slice(-5) : '待辦' }))].map((x) => ({ ...x, t: `${pad2(m)}/${pad2(sel.d)}` })) : soon.map((x) => ({ ...x, t: x.date, n: x.days ? x.days + ' 天後' : '今天' }));
+    // 點的那天列生日、節慶、搶票、特殊日期、待辦事項；都沒有就整行不顯示。沒點日期：只列正在看的那個月的（這個月列今天起還沒到的）
+    const t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()), thisMonth = y === now.getFullYear() && m === now.getMonth() + 1, coming = [];
+    for (const d of r.cells) { const n = Math.round((new Date(y, m - 1, d.d) - t0) / 864e5); if (n >= 0 || !thisMonth) for (const x of d.items) if (isInfo(x) || x.kind === 'bday' || x.kind === 'fest') coming.push({ ...x, name: isInfo(x) ? infoName(x) : x.name, date: `${pad2(m)}/${pad2(d.d)}`, days: n }); }
+    const list = sel ? [...sel.items.filter((x) => x.kind === 'bday' || x.kind === 'fest' || isInfo(x)).map((x) => (isInfo(x) ? { ...x, name: infoName(x) } : x)), ...todos.map((t) => ({ kind: 'todo', name: t.text, n: t.hasTime ? fmtDate(t.at, true).slice(-5) : '待辦' }))].map((x) => ({ ...x, t: `${pad2(m)}/${pad2(sel.d)}` })) : coming.map((x) => ({ ...x, t: x.date, n: x.days > 0 ? x.days + ' 天後' : x.days ? '' : '今天' }));
     const rows = h('div', { class: 'cnext' }, list.map((x) => h('div', { class: 'crow ' + kindOf(x) }, h('span', { class: 'nw' }, x.t), h('span', { class: 'cn' }, x.name), h('span', { class: 'nw small' }, x.n || ''))));
     c.body.replaceChildren(grid, ...(list.length ? [rows] : []));
     c.body.classList.toggle('nolist', !list.length);
