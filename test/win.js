@@ -10,7 +10,7 @@ const wins=f=>BrowserWindow.getAllWindows().filter(w=>!w.isDestroyed()&&file(w)=
 const state=async()=>{const o={};for(const w of wins('fence.html')){const[n,f]=await w.webContents.executeJavaScript("[document.getElementById('name').textContent,[...document.querySelectorAll('.fn')].map(x=>x.textContent)]");o[n]=f}return o};
 const cfg=()=>JSON.parse(fs.readFileSync(path.join(app.getPath('userData'),'desk.json'),'utf8'));
 const hid=async v=>(await D.state()).hidden===v;
-const ps=(f,...a)=>new Promise(r=>cp.execFile('powershell',['-ExecutionPolicy','Bypass','-File',path.join(__dirname,f),...a],(e,o,s)=>{if(s)console.log(s);r(o)}));
+const ps=(f,...a)=>new Promise(r=>cp.execFile('pwsh',['-ExecutionPolicy','Bypass','-File',path.join(__dirname,f),...a],(e,o,s)=>{if(s)console.log(s);r(o)}));
 function no(m){const a=[...wins('fence.html'),...wins('capsule.html'),...wins('side.html')].map(w=>w.getBounds()),wk=screen.getPrimaryDisplay().workArea;let h=0;a.forEach((x,i)=>a.slice(i+1).forEach(y=>{if(overlap(x,y))h++}));ok(!h&&!a.some(b=>b.x<wk.x||b.y<wk.y||b.x+b.width>wk.x+wk.width||b.y+b.height>wk.y+wk.height),m+'：不重疊且在螢幕內',{n:a.length,wk,sf:screen.getPrimaryDisplay().scaleFactor})}
 const match=async()=>{const l=(await D.items()).map(i=>i.name).sort(),s=Object.entries(await state()).filter(([k])=>k.startsWith('桌面・')).flatMap(x=>x[1]).sort();return JSON.stringify(l)===JSON.stringify(s)?l.length:0};
 app.whenReady().then(async()=>{try{
