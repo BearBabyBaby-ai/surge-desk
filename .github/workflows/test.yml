@@ -35,7 +35,8 @@ jobs:
           "--- 檔案總管卡住"
           $env:MODE='hang'; run @(); node test/resume.js (Get-Content out/pid.txt); Start-Sleep 2
           $env:MODE='quit'; $env:WAIT=1000; run @(); node test/state.js shown x 恢復後再開再關
-          foreach($n in 'first','restart'){ ./test/b64.ps1 "out/$n.png" }
+          Remove-Item "$env:APPDATA\Surge 桌面\desk.json"; $env:MODE='fresh'; run @("--force-device-scale-factor=$($m[2])")
+          foreach($n in 'fresh','shown'){ ./test/b64.ps1 "out/$n.png" }
           exit 0
   installer:
     runs-on: windows-latest

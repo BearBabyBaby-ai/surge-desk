@@ -16,6 +16,7 @@ const match=async()=>{const l=(await D.items()).map(i=>i.name).sort(),s=Object.e
 app.whenReady().then(async()=>{try{
  const t=await until(()=>hid(true),25000);ok(!!t,'開啟後自動收好並隱藏原圖示 ms',t);
  if(MODE==='quit'){await sleep(+process.env.WAIT||1000);return app.quit()}
+ if(MODE==='fresh'){await sleep(2500);no('全新安裝');const o=[];for(const w of wins('fence.html'))o.push(await w.webContents.executeJavaScript("(()=>{const b=document.getElementById('body');return [document.getElementById('name').textContent,b.scrollHeight-b.clientHeight]})()"));console.log('需捲動',JSON.stringify(o.filter(x=>x[1]>0)));await ps('shot.ps1',OUT+'\\fresh.png');return app.quit()}
  if(MODE==='hang'){await sleep(1000);const k=require('koffi'),pid=(await D.state()).shell,o=k.load('kernel32.dll').func('intptr __stdcall OpenProcess(uint32 a,bool b,uint32 c)')(0x1FFFFF,false,pid),n=k.load('ntdll.dll');n.func('long __stdcall NtSuspendProcess(intptr h)')(o);const t0=Date.now();let gap=0,last=t0;const iv=setInterval(()=>{gap=Math.max(gap,Date.now()-last);last=Date.now()},50);await sleep(7000);clearInterval(iv);ok(gap<1500,'檔案總管卡住時程式不卡 最長停頓 ms',gap);fs.writeFileSync(OUT+'\\pid.txt',String(pid));app.on('quit',()=>console.log('結束花費 ms',Date.now()-t0-7000));return app.quit()}
  await sleep(1500);
  const st=await state();console.log(JSON.stringify(st));ok(await match(),'格子內容和桌面顯示的完全一致',await match());
@@ -32,7 +33,7 @@ app.whenReady().then(async()=>{try{
  item('顯示桌面原本圖示').click({checked:false});ok(await until(()=>hid(true)),'系統匣：再次隱藏');
  await sleep(5500);cp.execFileSync('node',[path.join(__dirname,'state.js'),'shown','toggle','右鍵選單打開'],{stdio:'inherit'});ok(await until(()=>cfg().iconsHide===false),'使用者自己從右鍵打開就照使用者的');await sleep(6000);ok(await hid(false),'維持使用者的選擇');
  item('一鍵收納').click({});ok(await until(()=>hid(true)),'一鍵收納後再隱藏');
- const wb=wins('fence.html')[0];wb.webContents.forcefullyCrashRenderer();ok(await until(()=>hid(false),8000),'格子畫面當掉時先恢復桌面圖示');ok(await until(()=>hid(true)),'格子恢復後再隱藏');ok(await match(),'內容仍一致');
+ const wb=wins('fence.html')[0];wb.webContents.forcefullyCrashRenderer();ok(await until(()=>hid(false),8000),'格子畫面當掉時先恢復桌面圖示');ok(await until(()=>hid(true)),'格子恢復後再隱藏');ok(await until(match),'內容仍一致');
  wins('fence.html')[0].webContents.executeJavaScript("sd.invoke('file:open','::{645FF040-5081-101B-9F08-00AA002F954E}')");await sleep(3000);console.log('開啟資源回收筒視窗數',cp.execSync('powershell -Command "(New-Object -ComObject Shell.Application).Windows() | % { $_.LocationName }"').toString().trim());cp.execSync('powershell -Command "(New-Object -ComObject Shell.Application).Windows() | % { $_.Quit() }"');
  const was=(await D.state()).shell,cnt=()=>[wins('fence.html').length,wins('capsule.html').length,wins('side.html').length];const c0=cnt();
  cp.execSync('taskkill /f /im explorer.exe');await sleep(1500);console.log('檔案總管關閉時視窗',c0,cnt());if(!cp.execSync('tasklist').toString().includes('explorer.exe'))cp.spawn('explorer.exe',{detached:true,stdio:'ignore'}).unref();
