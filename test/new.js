@@ -30,6 +30,7 @@ app.whenReady().then(async()=>{try{
   ok(await until(async()=>(await ls('我的資料')).length===2,8000),'資料夾框框開好');
   const doc=await fw('桌面・文件'),img=await fw('桌面・圖片'),P=n=>path.join(d,n);
   // 真的用滑鼠拖
+  await sh('taskkill /f /im notepad.exe /im notepad++.exe /im taskmgr.exe');await js(doc,"document.getElementById('name').textContent");for(const [w,r] of [[doc,1],[img,1]])if(w.getBounds().height<70){await js(w,"document.getElementById('mm').click()");await sleep(500)}
   const at=async(w,n)=>{const r=await js(w,`(()=>{const t=[...document.querySelectorAll('.tile')].find(x=>x.innerText.trim().startsWith(${JSON.stringify(n.replace(/\.\w+$/,''))}));t.scrollIntoView({block:'nearest'});const r=t.getBoundingClientRect();return[r.x+r.width/2,r.y+24]})()`),b=w.getBounds();return[b.x+r[0],b.y+r[1]]};
   const a=await at(doc,'報告 1.pdf'),b=await at(img,'照片 2.png');await drag(a[0],a[1],b[0]-20,b[1]);ok(await until(async()=>(await ls('桌面・圖片')).some(x=>x.startsWith('報告 1')),6000),'滑鼠拖到別的分類框框',await ls('桌面・圖片'));ok(!(await ls('桌面・文件')).some(x=>x.startsWith('報告 1'))&&fs.existsSync(P('報告 1.pdf')),'原本那格沒了、檔案還在桌面');
   const nm=(await ls('桌面・圖片')).find(x=>x.startsWith('報告 1'));ok((await ls('桌面・圖片'))[1]===nm,'放在指定的位置');

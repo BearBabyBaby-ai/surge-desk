@@ -45,6 +45,7 @@ async function renderTools(c) {
   for (const [sec, items] of Object.entries(TOOLS)) {
     if (sec === '系統' && st.apps.length) c.body.append(h('div', { class: 'tsec' }, '應用程式'), h('div', { class: 'tgrid' }, st.apps.map((a) => h('button', { class: 'tool', title: a.name, onclick: () => run(a.k) }, h('img', { src: a.icon, alt: '' }), h('span', null, a.name)))));
     const keys = Object.keys(items).filter((k) => !st.hide.includes(k)), quick = sec === '快速控制';
+    if (!keys.length && !(quick && (st.volume != null || st.brightness != null))) continue; // 這台電腦都沒有就不顯示標題
     c.body.append(h('div', { class: 'tsec' }, sec));
     if (quick) for (const [k, n] of [['volume', '音量'], ['brightness', '亮度']]) if (st[k] != null) c.body.append(slide(k, n));
     c.body.append(h('div', { class: 'tgrid' + (quick ? ' last' : '') }, keys.map((k) => h('button', { class: 'tool' + (st.on.includes(k) ? ' on' : ''), title: items[k][0], html: P(items[k][1]) + `<span>${items[k][0]}</span>`, onclick: () => run(k) }))));
