@@ -133,12 +133,13 @@
 .bday.bd9 { background: #dccfe0; color: #56386b; box-shadow: inset 0 0 0 1px #8f6ba3; }
 .lcell.lun .ll { color: #8a7458; }
 .lcell.term .ll { color: #0f7a68; }
-.lcell.tk .ll, .lcell.sp .ll { color: #b8600f; }
+.lcell.tk .ll { color: #b8600f; }
+.crow.tk, .crow.sp { background: #fffaf0; color: #a85200; box-shadow: inset 0 0 0 1px #e0a768; }
 .crow.todo { background: #f0f4d8; color: #5d6b1e; box-shadow: inset 0 0 0 1px #a8b94a; }
 .w-lunar .nolist .lgrid { padding-bottom: 10px; }
 .lcell.today, .lcell.today .ll { background: var(--teal); color: #fff; }
 .lcell.pick { box-shadow: inset 0 0 0 2px var(--teal); }
 .cnext { padding: 8px 10px 12px; display: flex; flex-direction: column; gap: 4px; }
-.crow { display: flex; align-items: center; gap: 10px; height: 25px; padding: 0 12px; border-radius: 999px; font-size: var(--f-sub); }
-.crow .cn { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crow { display: flex; align-items: center; gap: 10px; min-height: 25px; padding: 3px 12px; border-radius: 13px; font-size: var(--f-sub); }
+.crow .cn { flex: 1; min-width: 0; line-height: 18px; overflow-wrap: anywhere; }
 @media (max-height: 760px) { .lcell { height: 34px; } .lcell .ll { font-size: 10px; line-height: 11px; } .lcell .ld { line-height: 15px; } }
