@@ -324,6 +324,40 @@ async function fileIcon(p, large) {
   return url;
 }
 
+// 圖片縮圖（大圖示以上、並排、內容用），只放記憶體
+const thumbs = new Map();
+async function fileThumb(p, mtime) {
+  if (!/\.(jpe?g|png|gif|bmp|webp|heic|tiff?)$/i.test(p)) return null;
+  const k = p + '|' + mtime;
+  if (thumbs.has(k)) return thumbs.get(k);
+  let u = null;
+  try { const i = await nativeImage.createThumbnailFromPath(p, { width: 256, height: 256 }); if (!i.isEmpty()) u = i.toDataURL(); } catch (e) {}
+  if (thumbs.size >= 300) thumbs.delete(thumbs.keys().next().value);
+  thumbs.set(k, u);
+  return u;
+}
+// 框框的檢視、排序（名稱同 Surge）；沒設定就是中圖示、自己拖的順序
+const VIEWS = [['xl', '超大圖示'], ['lg', '大圖示'], ['md', '中圖示'], ['sm', '小圖示'], ['list', '清單'], ['detail', '詳細資料'], ['tiles', '並排'], ['content', '內容']];
+const SORTS = [['', '自訂（拖曳的順序）'], ['name', '名稱'], ['time', '修改日期'], ['type', '類型'], ['size', '大小']];
+function setFence(id, fn) {
+  const fences = store.get('fences', []), f = fences.find((x) => x.id === id);
+  if (!f) return;
+  fn(f); store.set('fences', fences); remember(f); sendChanged(id);
+}
+const viewItems = (f) => VIEWS.map(([k, n]) => ({ label: n, type: 'radio', checked: (f.view || 'md') === k, click: () => setFence(f.id, (x) => { x.view = k; }) }));
+function sortItems(f) {
+  const s = f.sort || {};
+  return [...SORTS.map(([k, n]) => ({ label: n, type: 'radio', checked: (s.by || '') === k, click: () => setFence(f.id, (x) => { x.sort = k ? { by: k, desc: s.by === k ? !!s.desc : k === 'time' || k === 'size' } : null; }) })),
+    { type: 'separator' },
+    ...[[false, '遞增'], [true, '遞減']].map(([d, n]) => ({ label: n, type: 'radio', enabled: !!s.by, checked: !!s.by && !!s.desc === d, click: () => setFence(f.id, (x) => { if (x.sort) x.sort.desc = d; }) }))];
+}
+const typeOf = (x) => (x.sys ? '' : x.isDir ? '' : path.extname(x.path).toLowerCase());
+function sorter(s) {
+  const nm = (a, b) => a.name.localeCompare(b.name, 'zh-Hant', { numeric: true }), k = s.desc ? -1 : 1;
+  const by = { name: nm, time: (a, b) => a.mtime - b.mtime, type: (a, b) => typeOf(a).localeCompare(typeOf(b)), size: (a, b) => a.size - b.size }[s.by] || nm;
+  return (a, b) => (!!b.sys - !!a.sys) || (b.isDir - a.isDir) || k * by(a, b) || nm(a, b); // 系統圖示、資料夾固定在前面
+}
+
 function fenceMenu(win, id) {
   const fences = store.get('fences', []);
   const f = fences.find((x) => x.id === id);
@@ -331,6 +365,8 @@ function fenceMenu(win, id) {
   const upd = (fn) => { fn(f); store.set('fences', fences); win.webContents.send('fence:changed'); };
   Menu.buildFromTemplate([
     { label: f.min ? '放大' : '縮小', click: () => minFence(id, !f.min) },
+    { label: '檢視', submenu: viewItems(f) },
+    { label: '排序', submenu: sortItems(f) },
     { label: '重新命名', click: () => win.webContents.send('fence:rename') },
     { label: '顏色', submenu: COLORS.map((c) => ({ label: COLOR_NAME[c], type: 'radio', checked: f.color === c, click: () => upd((x) => { x.color = c; remember(x); }) })) },
     { label: f.cat ? '開啟桌面資料夾' : '開啟對應資料夾', click: () => shell.openPath(f.cat ? app.getPath('desktop') : f.folder) },
@@ -463,6 +499,9 @@ const sendChanged = (id) => { const w = fenceWins.get(id); if (w && !w.isDestroy
 async function moveItems(paths, toId, before, all) {
   const to = store.get('fences', []).find((f) => f.id === toId);
   if (!to) return;
+  if (to.sort && all) { // 有排序的框框：在自己框裡拖＝改成自訂順序；從別處拖來就照排序放
+    if (paths.every((p) => all.includes(p))) { const fs2 = store.get('fences', []); fs2.find((f) => f.id === toId).sort = null; store.set('fences', fs2); remember(fs2.find((f) => f.id === toId)); } else all = before = undefined;
+  }
   const bad = [], put = [], dirs = deskDirs().map(fileops.norm);
   const trash = (p) => shell.trashItem(p);
   for (const p of paths) {
@@ -588,7 +627,7 @@ function watchDesk() {
   // 檔案總管的清單會比檔案慢一點更新，所以變動後連看幾次
   let t = [];
   const again = async () => { await refreshing; refreshDesk(); };
-  for (const d of deskDirs()) { try { fs.watch(d, () => { t.forEach(clearTimeout); t = [300, 900, 1800, 3200, 5000].map((ms) => setTimeout(again, ms)); }).on('error', () => {}); } catch (e) {} }
+  for (const d of deskDirs()) { try { fs.watch(d, () => { t.forEach(clearTimeout); t = [300, 900, 1800, 3200, 5000].map((ms) => setTimeout(again, ms)); t.push(setTimeout(() => { for (const f of store.get('fences', [])) if (f.cat && f.sort && ['time', 'size'].includes(f.sort.by)) sendChanged(f.id); }, 1200)); }).on('error', () => {}); } catch (e) {} }
   setInterval(pollDesk, 5000);
 }
 async function toggleIcons(hide) {
@@ -894,7 +933,7 @@ async function webTick() { // 收支每 5 分鐘重讀，別的地方記的也�
   clearTimeout(webTimer); webTimer = setTimeout(webTick, 5 * 60000);
 }
 const webTry = async (fn) => { try { return { ok: true, ...(await fn()) }; } catch (e) { return { error: zh(e, '沒有成功，請稍後再試'), pw: !!e.pw }; } };
-handle('web:money', () => webos.money());
+handle('web:money', (e, key) => webos.money(key));
 handle('web:meta', async () => { if (webos.on() && !webos.data) await webos.load().catch(() => {}); return webos.meta(); });
 handle('web:login', (e, pw) => webTry(async () => {
   if (!safeStorage.isEncryptionAvailable()) throw new Error('這台電腦無法加密保存，沒有連線');
@@ -1117,10 +1156,13 @@ handle('fence:items', async (e, id) => {
     if (!d.sys) try { st = await fs.promises.stat(d.path); } catch (err) {}
     out.push({ ...d, size: st ? st.size : 0, mtime: st ? st.mtimeMs : 0 });
   }
+  if (f.sort && f.sort.by) return out.sort(sorter(f.sort));
   const ord = new Map((store.get('order', {})[orderKey(f)] || []).map((p, i) => [p, i])), at = (x) => (ord.has(x.path) ? ord.get(x.path) : 1e9); // 自己排過的在前，新來的接在後面
   out.sort((a, b) => (at(a) - at(b)) || (!!b.sys - !!a.sys) || (b.isDir - a.isDir) || a.name.localeCompare(b.name, 'zh-Hant', { numeric: true }));
   return out;
 });
+handle('file:thumb', (e, p, mtime) => fileThumb(p, mtime));
+handle('fence:pick', (e, id, what) => { const f = store.get('fences', []).find((x) => x.id === id); if (f) Menu.buildFromTemplate(what === 'view' ? viewItems(f) : sortItems(f)).popup({ window: BrowserWindow.fromWebContents(e.sender) }); });
 handle('file:icon', (e, p, large) => fileIcon(p, large));
 handle('fence:shown', (e, id, rev, count) => { shown.set(id, { rev, count }); return hideIcons(); });
 const openItem = (p) => { if (p.startsWith('::')) spawn('explorer.exe', ['shell:' + p], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref(); else return shell.openPath(p); };

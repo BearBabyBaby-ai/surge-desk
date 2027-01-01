@@ -7,6 +7,21 @@ const tiles = () => [...document.querySelectorAll('.tile')];
 const picked = () => tiles().filter((t) => t.classList.contains('sel')).map((t) => t.dataset.p);
 const pickOnly = (t) => { tiles().forEach((x) => x.classList.toggle('sel', x === t)); last = t; };
 
+const typeName = (it) => (it.sys ? '系統' : it.isDir ? '資料夾' : /\.(lnk|url|appref-ms)$/i.test(it.path) ? '捷徑' : (/\.([^.\\/]+)$/.exec(it.path) || ['', '檔案'])[1].toUpperCase());
+// 詳細資料、並排、內容才多寫日期、類型、大小
+function tileText(it, v) {
+  const fn = h('div', { class: 'fn' }, it.name), mt = (c, t) => h('span', { class: 'mt ' + c }, t);
+  const time = it.mtime ? fmtDate(it.mtime) : '', size = it.isDir || it.sys ? '' : fmtSize(it.size), type = typeName(it);
+  if (v === 'detail') return [fn, mt('m-time', time), mt('m-type', type), mt('m-size', size)];
+  if (v === 'tiles') return [h('div', { class: 'tx' }, fn, mt('', type), size && mt('', size))];
+  if (v === 'content') return [h('div', { class: 'tx' }, fn, mt('', [type, size].filter(Boolean).join('　')), time && mt('', '修改時間 ' + time))];
+  return [fn];
+}
+$('bsort').innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M5 3v10M2.5 10.5 5 13l2.5-2.5M11 13V3M8.5 5.5 11 3l2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+$('bview').innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 3h4v4H3zM9 3h4v4H9zM3 9h4v4H3zM9 9h4v4H9z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>';
+$('bsort').addEventListener('click', () => sd.invoke('fence:pick', id, 'sort'));
+$('bview').addEventListener('click', () => sd.invoke('fence:pick', id, 'view'));
+
 let seq = 0;
 async function load() {
   const my = ++seq;
@@ -31,14 +46,15 @@ async function load() {
     mm.before(b);
     setRunning(info.collecting);
   }
-  const body = $('body'), keep = new Set(picked()), top = body.scrollTop;
+  const body = $('body'), keep = new Set(picked()), top = body.scrollTop, view = info.view || 'md';
+  body.className = `body v-${view}${['list', 'detail', 'content'].includes(view) ? ' rows' : ''}`;
   body.innerHTML = '';
   if (items && items.error) { $('count').textContent = ''; body.append(h('div', { class: 'empty' }, items.error)); return; }
   $('count').textContent = items.length + ' 個';
   if (!items.length) body.append(h('div', { class: 'empty' }, info.collect ? '按「收進散檔」把桌面檔案收進來' : info.cat ? '桌面上沒有這類項目' : '資料夾是空的'));
   for (const it of items) {
     const img = h('img', { alt: '' });
-    const t = h('div', { class: 'tile' + (keep.has(it.path) ? ' sel' : ''), draggable: 'true', 'data-p': it.path, 'data-n': it.name, title: it.sys ? it.name : `${it.name}\n修改時間 ${fmtDate(it.mtime)}${it.isDir ? '' : '\n大小 ' + fmtSize(it.size)}` }, img, h('div', { class: 'fn' }, it.name));
+    const t = h('div', { class: 'tile' + (keep.has(it.path) ? ' sel' : ''), draggable: 'true', 'data-p': it.path, 'data-n': it.name, title: it.sys ? it.name : `${it.name}\n修改時間 ${fmtDate(it.mtime)}${it.isDir ? '' : '\n大小 ' + fmtSize(it.size)}` }, img, ...tileText(it, view));
     t.addEventListener('click', (e) => {
       if (e.ctrlKey) { t.classList.toggle('sel'); last = t; } else if (e.shiftKey && last && last.isConnected) {
         const l = tiles(), a = l.indexOf(last), b = l.indexOf(t);
@@ -53,7 +69,8 @@ async function load() {
     t.addEventListener('dblclick', () => sd.invoke('file:open', it.path));
     t.addEventListener('contextmenu', (e) => { e.preventDefault(); if (!t.classList.contains('sel')) pickOnly(t); sd.invoke('file:menu', id, picked()); });
     body.append(t);
-    sd.invoke('file:icon', it.path, true).then((u) => { if (u) img.src = u; });
+    const icon = () => sd.invoke('file:icon', it.path, true).then((u) => { if (u) img.src = u; });
+    if (['xl', 'lg', 'tiles', 'content'].includes(view)) sd.invoke('file:thumb', it.path, it.mtime).then((u) => { if (u) img.src = u; else icon(); }, icon); else icon();
   }
   body.scrollTop = top;
   if (info.cat) requestAnimationFrame(() => { if (my === seq) sd.invoke('fence:shown', id, info.rev, body.querySelectorAll('.tile').length); });
@@ -73,7 +90,7 @@ addEventListener('dragover', (e) => {
   const l = tiles(), box = (t) => t.getBoundingClientRect(), low = l.length ? box(l[l.length - 1]).bottom + 3 : 0;
   const far = (t) => { const r = box(t); return Math.max(r.top - e.clientY, e.clientY - r.bottom, 0); };
   const near = Math.min(...l.map(far)), row = e.clientY > low ? [] : l.filter((t) => far(t) === near); // 最靠近的那一排；比最後一排還低就排最後
-  const next = row.find((t) => { const r = t.getBoundingClientRect(); return e.clientX < r.left + r.width / 2; }) || (row.length && l[l.indexOf(row[row.length - 1]) + 1]) || null;
+  const next = body.classList.contains('rows') ? l.find((t) => e.clientY < box(t).top + box(t).height / 2) || null : row.find((t) => { const r = t.getBoundingClientRect(); return e.clientX < r.left + r.width / 2; }) || (row.length && l[l.indexOf(row[row.length - 1]) + 1]) || null;
   before = next;
   mark = next || l[l.length - 1] || null;
   if (mark) mark.classList.add(next ? 'dl' : 'dr');

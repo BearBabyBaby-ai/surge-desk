@@ -367,22 +367,35 @@ function addDay(key) {
 }
 
 // ───── 月曆（只有生日和節慶）─────
+// 生日每個人一種顏色：照今年生日先後輪流給，同一個人在格子和下面那行同色。名單只放記憶體
+const BCOLORS = 10;
+const who = (n) => n.replace(/生日|[\s🎂（）()]/g, '');
+async function bdayColors() {
+  const y = new Date().getFullYear(), map = new Map();
+  for (const r of await Promise.all(Array.from({ length: 12 }, (_, i) => sd.invoke('lunar:month', y, i + 1)))) for (const d of r.cells) for (const x of d.items) if (x.kind === 'bday' && !map.has(who(x.name))) map.set(who(x.name), map.size % BCOLORS);
+  return map;
+}
 async function renderCalendar(c) {
+  let colors = null;
+  const kindOf = (x) => x.kind + (x.kind === 'bday' ? ' bd' + (colors.get(who(x.name)) || 0) : '');
   let now = new Date(), y = now.getFullYear(), m = now.getMonth() + 1, pick = 0, seq = 0;
   const arrow = (t, label, n) => h('button', { class: 'cnav', 'aria-label': label, title: label, onclick: () => { const d = new Date(y, m - 1 + n, 1); y = d.getFullYear(); m = d.getMonth() + 1; pick = 0; draw(); } }, t);
   const back = h('button', { class: 'cnav ctoday', onclick: () => { y = now.getFullYear(); m = now.getMonth() + 1; pick = 0; draw(); } }, '今天');
   c.head.append(h('div', { class: 'cnavs' }, arrow('‹', '上個月', -1), back, arrow('›', '下個月', 1)));
   // 標題第二行：本日支出、本日收入；點了直接記一筆
-  const mon = (t) => { const v = h('span', { class: 'cv' }, '－'); return { v, b: h('button', { class: 'cm nw', title: `點一下記一筆${t}`, 'aria-label': `本日${t}，點一下記一筆`, onclick: () => needPw(() => addMoney(t, todayKey())) }, `本日${t} `, v) }; };
+  const dayOf = () => (pick ? `${y}/${pad2(m)}/${pad2(pick)}` : todayKey()); // 點了哪天就算哪天、記到那天
+  const mon = (t) => { const v = h('span', { class: 'cv' }, '－'), n = h('span', {}, `本日${t}`); return { t, v, n, b: h('button', { class: 'cm nw', title: `點一下記一筆${t}`, 'aria-label': `本日${t}，點一下記一筆`, onclick: () => { const k = dayOf(); needPw(() => addMoney(t, k)); } }, n, ' ', v) }; };
   const mOut = mon('支出'), mIn = mon('收入');
   c.head.after(h('div', { class: 'cmoney' }, mOut.b, h('span', { class: 'cbar' }, '│'), mIn.b));
-  const money = async () => { const r = await sd.invoke('web:money'), f = (v) => (v == null ? '－' : '$' + Number(v).toLocaleString()); mOut.v.textContent = f(r.out); mIn.v.textContent = f(r.inc); };
+  let mseq = 0;
+  const money = async () => { const my = ++mseq, k = dayOf(), r = await sd.invoke('web:money', k); if (my !== mseq) return; for (const x of [mOut, mIn]) { const l = (k === todayKey() ? '本日' : k.slice(5) + ' ') + x.t; x.n.textContent = l; x.b.setAttribute('aria-label', l + '，點一下記一筆'); } const f = (v) => (v == null ? '－' : '$' + Number(v).toLocaleString()); mOut.v.textContent = f(r.out); mIn.v.textContent = f(r.inc); };
   sd.on('web:changed', money); money();
   let told = null, last = { d: 0, t: 0 };
   const draw = async () => {
     const day = pick ? `${y}/${pad2(m)}/${pad2(pick)}` : null;
-    if (day !== told) { told = day; dispatchEvent(new CustomEvent('cal:pick', { detail: day })); } // 下面的天氣跟著換到那一天
+    if (day !== told) { told = day; money(); dispatchEvent(new CustomEvent('cal:pick', { detail: day })); } // 下面的天氣跟著換到那一天
     const my = ++seq, r = await sd.invoke('lunar:month', y, m);
+    if (!colors) colors = await bdayColors();
     if (my !== seq) return;
     c.title.textContent = `${y} 年 ${m} 月`;
     const grid = h('div', { class: 'lgrid' });
@@ -390,7 +403,7 @@ async function renderCalendar(c) {
     for (let i = 0; i < r.lead; i++) grid.append(h('div'));
     for (const d of r.cells) {
       const it = d.items[0], today = d.d === now.getDate() && m === now.getMonth() + 1 && y === now.getFullYear();
-      const cell = h('button', { class: 'lcell' + (it ? ' ' + it.kind : '') + (today ? ' today' : '') + (pick === d.d ? ' pick' : ''), title: d.items.map((x) => x.name).join('、') },
+      const cell = h('button', { class: 'lcell' + (it ? ' ' + kindOf(it) : '') + (today ? ' today' : '') + (pick === d.d ? ' pick' : ''), title: d.items.map((x) => x.name).join('、') },
         h('span', { class: 'ld' }, String(d.d)), it && h('span', { class: 'll' + (it.name.length > 4 ? ' long' : '') }, it.name));
       cell.addEventListener('click', () => {
         const t = Date.now(), twice = last.d === d.d && t - last.t < 450; // 點兩下同一天＝新增，判斷同熊寶系統
@@ -406,12 +419,12 @@ async function renderCalendar(c) {
     if (my !== seq) return;
     // 點的那天只列生日、節慶、待辦事項；都沒有就整行不顯示
     const list = sel ? [...sel.items.filter((x) => x.kind === 'bday' || x.kind === 'fest'), ...todos.map((t) => ({ kind: 'todo', name: t.text, n: t.hasTime ? fmtDate(t.at, true).slice(-5) : '待辦' }))].map((x) => ({ ...x, t: `${pad2(m)}/${pad2(sel.d)}` })) : r.next.map((x) => ({ ...x, t: x.date, n: x.days ? x.days + ' 天後' : '今天' }));
-    const rows = h('div', { class: 'cnext' }, list.map((x) => h('div', { class: 'crow ' + x.kind }, h('span', { class: 'nw' }, x.t), h('span', { class: 'cn' }, x.name), h('span', { class: 'nw small' }, x.n || ''))));
+    const rows = h('div', { class: 'cnext' }, list.map((x) => h('div', { class: 'crow ' + kindOf(x) }, h('span', { class: 'nw' }, x.t), h('span', { class: 'cn' }, x.name), h('span', { class: 'nw small' }, x.n || ''))));
     c.body.replaceChildren(grid, ...(list.length ? [rows] : []));
     c.body.classList.toggle('nolist', !list.length);
   };
   draw();
-  sd.on('cal:changed', draw); // 雲端資料有增減
+  sd.on('cal:changed', () => { colors = null; draw(); }); // 雲端資料有增減
   sd.on('store:changed', (k) => { if (k === 'todos' && pick) draw(); });
   setInterval(() => { const d = new Date(); if (d.toDateString() === now.toDateString()) return; now = d; y = d.getFullYear(); m = d.getMonth() + 1; pick = 0; draw(); money(); }, 30000); // 換日
 }
