@@ -11,6 +11,9 @@ const calendar = require('./lib/calendar');
 const tools = require('./lib/tools');
 const fileops = require('./lib/fileops');
 const weather = require('./lib/weather');
+const warn = require('./lib/warn');
+app.commandLine.appendSwitch('lang', 'zh-TW'); // 日期欄位用年/月/日
+const { WebOS, zh } = require('./lib/webos');
 const todoparse = require('./lib/todoparse');
 const id3 = require('./lib/id3');
 const ocr = require('./lib/ocr');
@@ -591,7 +594,11 @@ function watchDesk() {
 async function toggleIcons(hide) {
   store.set('iconsHide', hide);
   refreshTray();
-  if (hide) { await refreshDesk(); return; }
+  if (hide) {
+    await refreshSoon();
+    for (let i = 0; i < 5 && !store.get('iconsHiddenByUs') && store.get('iconsHide') && !quitting; i++) { await new Promise((r) => setTimeout(r, 700)); await hideIcons(); } // 剛好在重讀就馬上再試
+    return;
+  }
   store.set('iconsHiddenByUs', true); // 使用者要求顯示，不管原本是誰隱藏的都打開
   await showIcons();
 }
@@ -874,6 +881,124 @@ async function linkCloud(text) {
 }
 function unlinkCloud() { calSeq++; clearTimeout(calTimer); store.set('calLink', ''); setCloud([]); }
 
+// ───── 記帳、待辦雲端（跟熊寶WebOS 同一組雲端程式）─────
+const webpost = async (url, body) => { const r = await net.fetch(url, { method: 'POST', body, redirect: 'follow', signal: AbortSignal.timeout(40000) }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); };
+const webos = new WebOS(webpost, {
+  get: () => { try { return safeStorage.decryptString(Buffer.from(store.get('webPw', ''), 'base64')); } catch (e) { return ''; } },
+  set: (v) => store.set('webPw', v ? safeStorage.encryptString(v).toString('base64') : '')
+}, () => broadcast('web:changed'));
+let webTimer = null;
+async function webTick() { // 收支每 5 分鐘重讀，別的地方記的也看得到
+  clearTimeout(webTimer);
+  if (webos.on()) { await webos.load().catch(() => {}); await syncTodo(); }
+  clearTimeout(webTimer); webTimer = setTimeout(webTick, 5 * 60000);
+}
+const webTry = async (fn) => { try { return { ok: true, ...(await fn()) }; } catch (e) { return { error: zh(e, '沒有成功，請稍後再試'), pw: !!e.pw }; } };
+handle('web:money', () => webos.money());
+handle('web:meta', async () => { if (webos.on() && !webos.data) await webos.load().catch(() => {}); return webos.meta(); });
+handle('web:login', (e, pw) => webTry(async () => {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('這台電腦無法加密保存，沒有連線');
+  await webos.login(String(pw || '').trim()); webTick();
+}));
+handle('web:add', (e, kind, item) => webTry(async () => {
+  if (kind === 'money') return webos.addLedger(item);
+  if (kind === 'remind') await webos.fin('saveReminder', { item });
+  else if (kind === 'special' || kind === 'activity') await webos.fin('addCalendarItem', { kind, item });
+  else throw new Error('沒有這個項目');
+  readCloud();
+}));
+
+// 待辦：這台電腦一份、雲端「待辦事項」分頁一份；沒網路或雲端程式還沒更新時先記在這台，之後補傳
+const ymd = (ms) => { const d = new Date(ms); return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`; };
+const hm = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const keep = (key, val) => { store.set(key, val); broadcast('store:changed', key); };
+const toRow = (kind, t) => ({ id: t.id, kind, text: t.text, date: t.at && kind === '待辦' ? ymd(t.at) : '', time: t.at && t.hasTime ? hm(t.at) : '', done: !!t.done, created: t.made ? ymd(t.made) + ' ' + hm(t.made) : '' });
+const fromRow = (r) => { const m = /(\d{4})\/(\d{1,2})\/(\d{1,2})/.exec(r.date || ''), h = /(\d{1,2}):(\d{2})/.exec(r.time || ''); return { id: r.id, text: r.text, done: !!r.done, at: m ? new Date(+m[1], m[2] - 1, +m[3], h ? +h[1] : 0, h ? +h[2] : 0).getTime() : null, hasTime: !!(m && h), up: true }; };
+function queue(id, op) { const q = store.get('tdQ', {}); q[id] = op; store.set('tdQ', q); }
+let tdState = '', tdBusy = null, tdRetry = null; // 沒傳成一分鐘後再補傳
+function syncTodo() {
+  if (!webos.on()) return Promise.resolve();
+  if (!tdBusy) tdBusy = doSync().then(() => { tdState = ''; }, (e) => { tdState = e.old ? 'old' : zh(e, '雲端沒有回應'); if (!e.old && !e.pw) { clearTimeout(tdRetry); tdRetry = setTimeout(syncTodo, 60000); } }).finally(() => { tdBusy = null; broadcast('web:changed'); });
+  return tdBusy;
+}
+async function doSync() {
+  await webos.gas('tdls', {}); // 雲端程式有沒有待辦功能，沒有就先不送
+  for (const t of store.get('todos', [])) if (!t.up && !store.get('tdQ', {})[t.id]) queue(t.id, 'save');
+  for (const [id, op] of Object.entries(store.get('tdQ', {}))) {
+    const t = store.get('todos', []).find((x) => x.id === id), n = store.get('notes', []).find((x) => x.id === id && x.cloud), at = JSON.stringify(t || n || null);
+    if (op === 'del') await webos.gas('tddel', { id });
+    else if (t || n) await webos.gas('tdsave', { row: toRow(t ? '待辦' : '隨記', t || n) });
+    for (const k of ['todos', 'notes']) { const l = store.get(k, []), x = l.find((y) => y.id === id); if (x) { x.up = true; store.set(k, l); } }
+    const now = store.get('todos', []).find((x) => x.id === id) || store.get('notes', []).find((x) => x.id === id && x.cloud) || null, same = (v) => JSON.stringify({ ...JSON.parse(v), up: 1 });
+    const q = store.get('tdQ', {}); // 送出途中又改過的，留著下次再送
+    if (q[id] === op && (op === 'del' || !now || same(at) === same(JSON.stringify(now)))) { delete q[id]; store.set('tdQ', q); }
+  }
+  const { rows } = await webos.gas('tdls', {}), q = store.get('tdQ', {});
+  const merge = (key, kind, mine) => {
+    const old = store.get(key, []), cloudRows = rows.filter((r) => r.kind === kind && q[r.id] !== 'del'), ids = new Set(cloudRows.map((r) => r.id));
+    const out = old.filter((t) => !mine(t) || ids.has(t.id) || q[t.id] || !t.up).map((t) => { const r = cloudRows.find((x) => x.id === t.id); return r && !q[t.id] ? { ...t, ...(kind === '待辦' ? fromRow(r) : { text: r.text }), made: t.made } : t; });
+    for (const r of cloudRows) if (!old.some((t) => t.id === r.id)) out.push(kind === '待辦' ? fromRow(r) : { id: r.id, text: r.text, cloud: true, up: true, made: Date.parse(r.created) || Date.now() });
+    if (JSON.stringify(out) !== JSON.stringify(old)) keep(key, out);
+  };
+  merge('todos', '待辦', () => true); merge('notes', '隨記', (t) => t.cloud);
+}
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+handle('todo:save', (e, id, text, done) => {
+  const all = store.get('todos', []);
+  let t = all.find((x) => x.id === id);
+  if (text != null) { const p = todoparse.parse(String(text)); if (!p.text) return; if (!t) all.push(t = { id: newId(), done: false, made: Date.now() }); Object.assign(t, { text: p.text, at: p.at, hasTime: p.hasTime }); }
+  if (!t) return;
+  if (done != null) { t.done = !!done; t.doneAt = t.done ? Date.now() : null; }
+  queue(t.id, 'save'); keep('todos', all); syncTodo();
+});
+handle('todo:del', (e, id) => { queue(id, 'del'); keep('todos', store.get('todos', []).filter((x) => x.id !== id)); syncTodo(); });
+handle('todo:state', () => ({ on: webos.on(), state: tdState, wait: Object.keys(store.get('tdQ', {})).length }));
+
+// 隨記：存這台電腦；打的是記帳（午餐 120）就存進收支，存好後那則自動刪掉，沒存成就留著
+const saving = new Set();
+function notes() {
+  if (store.get('notes') === undefined) { const m = String(store.get('memo', '')).trim(); store.set('notes', m ? [{ id: newId(), text: m, made: Date.now() }] : []); } // 以前寫在同一塊的隨記變成第一則
+  return store.get('notes', []);
+}
+const setNote = (id, v) => { const l = notes(), i = l.findIndex((x) => x.id === id); if (i < 0) return; if (v) Object.assign(l[i], v); else l.splice(i, 1); keep('notes', l); };
+async function bookNote(id) {
+  const n = notes().find((x) => x.id === id);
+  if (!n || !n.led || saving.has(id)) return {};
+  if (!webos.on()) { setNote(id, { err: '還沒輸入連線密碼，這筆還沒記帳' }); return { pw: true, id }; }
+  saving.add(id); setNote(id, { err: '上次沒有存完，請先看收支有沒有這筆' });
+  const done = [];
+  try {
+    for (const v of [...n.led]) { await webos.addLedger(v); done.push(v); setNote(id, { led: notes().find((x) => x.id === id).led.slice(1) }); }
+    saving.delete(id); if (n.cloud) queue(id, 'del'); setNote(id, null);
+    return { booked: done };
+  } catch (e) { saving.delete(id); setNote(id, { err: zh(e, '沒有存進去') }); return { pw: !!e.pw, id, error: zh(e, '沒有存進去') }; }
+}
+handle('note:list', () => notes().map((n) => ({ ...n, saving: saving.has(n.id) })).reverse());
+handle('note:save', async (e, id, text) => {
+  text = String(text || '').trim();
+  if (!text || saving.has(id)) return {};
+  const led = await webos.toLedger(text), l = notes();
+  let n = l.find((x) => x.id === id);
+  if (!n) l.push(n = { id: newId(), made: Date.now() });
+  Object.assign(n, { text, led: led || undefined, err: undefined });
+  if (n.cloud && !led) queue(n.id, 'save');
+  keep('notes', l);
+  if (led) return bookNote(n.id);
+  if (n.cloud) syncTodo();
+  return {};
+});
+handle('note:book', (e, id) => bookNote(id));
+handle('note:del', (e, id) => { const n = notes().find((x) => x.id === id); if (!n || saving.has(id)) return; if (n.cloud) queue(id, 'del'); setNote(id, null); if (n.cloud) syncTodo(); });
+handle('note:cloud', async (e, id) => {
+  if (!webos.on()) return { pw: true, error: '還沒輸入連線密碼' };
+  if (tdBusy) await tdBusy;
+  setNote(id, { cloud: true }); queue(id, 'save');
+  await syncTodo();
+  if (!tdState) return { ok: true };
+  const q = store.get('tdQ', {}); delete q[id]; store.set('tdQ', q); setNote(id, { cloud: false }); // 沒轉成就還是本機
+  return { error: tdState === 'old' ? '雲端程式還沒更新，更新後才能轉雲端' : tdState };
+});
+
 let tracks = [];
 let musicState = { i: -1, playing: false, cur: 0, dur: 0 };
 const AUDIO = new Set(['.mp3', '.m4a', '.aac', '.flac', '.wav', '.ogg', '.opus', '.wma']);
@@ -1054,6 +1179,7 @@ handle('weather:get', async (e, force) => {
   if (!force && weatherCache && weatherCache.city === loc.name && Date.now() - weatherCache.at < 30 * 60000) return weatherCache;
   try { weatherCache = await weather.get(loc); return weatherCache; } catch (err) { return { error: '天氣資料讀取失敗，請確認網路連線', city: loc.name }; }
 });
+handle('weather:warn', () => warn.get());
 handle('weather:find', async (e, name) => { try { return await weather.findCity(name); } catch (err) { return []; } });
 
 handle('capsule:width', (e, w) => { placeCapsule(w); layoutFences(); });
@@ -1116,12 +1242,13 @@ handle('tools:run', async (e, k) => {
   await tools.run(k);
   return stay;
 });
-handle('settings:get', () => ({ pins: pins(), iconsHide: store.get('iconsHide', true), autostart: store.get('autostart', true), collecting, linked: calLinks().length > 0 }));
+handle('settings:get', () => ({ pins: pins(), iconsHide: store.get('iconsHide', true), autostart: store.get('autostart', true), collecting, linked: calLinks().length > 0, webOn: webos.on(), todo: tdState }));
 handle('settings:do', async (e, op, arg) => {
   const hide = () => { if (settingsWin && !settingsWin.isDestroyed()) settingsWin.hide(); };
   if (op === 'pin') { const p = pins(); store.set('pins', p.includes(arg) ? p.filter((k) => k !== arg) : [...p, arg]); broadcast('store:changed', 'pins'); placeSide(); layoutFences(); return; }
   if (op === 'link') return linkCloud(arg);
   if (op === 'unlink') return unlinkCloud();
+  if (op === 'webOut') return webos.logout();
   if (op === 'icons') return toggleIcons(!store.get('iconsHide', true));
   if (op === 'autostart') { store.set('autostart', !store.get('autostart', true)); applyAutostart(); refreshTray(); return; }
   hide();
@@ -1154,8 +1281,8 @@ app.whenReady().then(() => {
   tools.init({ shell, downloads: app.getPath('downloads'), icon: async (f) => { try { return (await app.getFileIcon(f, { size: 'large' })).toDataURL(); } catch (e) { return ''; } },
     confirm: async (t) => (await dialog.showMessageBox({ type: 'question', title: 'Surge 桌面', message: '確定要' + t + '？', detail: '還沒存檔的內容請先存好。', buttons: [t, '取消'], defaultId: 1, cancelId: 1, noLink: true })).response === 0 });
   setTimeout(() => tools.scan(), 9000); // 先找好電腦上有哪些程式，打開小工具就不用等
-  readCloud();
-  powerMonitor.on('resume', () => { clearTimeout(calTimer); calTimer = setTimeout(readCloud, 8000); });
+  readCloud(); webTick();
+  powerMonitor.on('resume', () => { clearTimeout(webTimer); webTimer = setTimeout(webTick, 8000); clearTimeout(calTimer); calTimer = setTimeout(readCloud, 8000); });
   buildTray();
   applyAutostart();
   startIndexer();

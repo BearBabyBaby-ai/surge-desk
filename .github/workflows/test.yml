@@ -96,6 +96,26 @@ jobs:
           ./test/b64.ps1 out/cal.png
           ./test/b64.ps1 out/files.png
           exit 0
+  six:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix: { m: ['1024 768 1', '1366 768 1', '1920 1080 1', '1920 1080 1.25', '2560 1440 1.5'] }
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-audit --no-fund
+      - shell: pwsh
+        env: { PYTHONUTF8: '1' }
+        run: |
+          $ErrorActionPreference='Continue'
+          $m='${{ matrix.m }}'.Split(' ')
+          ./test/res.ps1 $m[0] $m[1]
+          pwsh -ExecutionPolicy Bypass -File test/seed.ps1
+          $env:OUT="$pwd\out"; mkdir out|Out-Null
+          $p=Start-Process node_modules\electron\dist\electron.exe -ArgumentList @('-r',"$pwd\test\six.js","--force-device-scale-factor=$($m[2])",'.') -RedirectStandardOutput o.txt -RedirectStandardError e.txt -PassThru; if(!$p.WaitForExit(240000)){'FAIL 沒有正常結束'; taskkill /f /t /pid $p.Id|Out-Null}; Get-Content o.txt -Encoding utf8; Get-Content e.txt -Encoding utf8 | Select-String -NotMatch 'ERROR:' | Select -First 15
+          foreach($n in 'six','remind'){ ./test/b64.ps1 "out/$n.png" }
+          exit 0
   installer:
     runs-on: windows-latest
     timeout-minutes: 20
