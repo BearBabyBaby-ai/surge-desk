@@ -76,6 +76,8 @@ addEventListener('dragover', (e) => {
   mark = next || l[l.length - 1] || null;
   if (mark) mark.classList.add(next ? 'dl' : 'dr');
 });
+// 剛跨過圖示邊界就放開也要算數，所以進入時就先說可以放
+addEventListener('dragenter', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = e.dataTransfer.types.includes(MIME) ? 'move' : 'none'; });
 addEventListener('dragleave', (e) => { if (!e.relatedTarget) unmark(); });
 addEventListener('dragend', unmark);
 addEventListener('drop', (e) => {
