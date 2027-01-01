@@ -58,6 +58,14 @@ app.whenReady().then(async()=>{try{
  ok((await js(cap(),"[...document.querySelectorAll('.chip')].map(x=>x.textContent).join()"))==='音樂,設置','功能列只有音樂和設置');
  ok((await js(side(),"[...document.querySelectorAll('.card')].map(x=>x.className.match(/w-(\\w+)/)[1]).join()"))==='lunar,weather,todo,memo','右側順序：月曆、天氣、待辦、隨記');
  no('開始');
+ // 1.0.5：上緣對齊、天氣照熊寶WebOS、點日期換天氣
+ ok(Math.abs(side().getBounds().y-cap().getBounds().y)<=1,'月曆上緣跟功能列對齊',[side().getBounds(),cap().getBounds()]);
+ const wt=()=>js(side(),"document.querySelector('.w-weather').innerText.replace(/\\s+/g,' ')"),WX=await js(side(),"sd.invoke('weather:get')");ok(WX.src==='中央氣象署'&&WX.days.length>=6,'天氣來自熊寶WebOS 那份',[WX.src,WX.temp,WX.days.length]);
+ const wx0=await wt(),h0w=await js(side(),"document.querySelector('.w-weather').offsetHeight");ok(wx0.includes(WX.temp+'°')&&!/\d\d\/\d\d [日一二三四五六]/.test(wx0),'日期後面沒有星期',wx0);
+ const clk=d=>js(side(),`[...document.querySelectorAll('.lcell')][${d-1}].click()`),dd=i=>+WX.days[i].key.slice(8);
+ if(dd(2)>dd(1)&&dd(1)>1){await clk(dd(1));await sleep(500);const wx1=await wt();ok(wx1.includes(WX.days[1].min+'–'+WX.days[1].max+'°')&&wx1.split(WX.days[1].date).length===3&&wx1.includes(WX.days[2].date),'點明天顯示明天起的天氣',wx1);await ps('shot.ps1',OUT+'\\wx.png');
+ await clk(dd(1)+16);await sleep(500);const wx2=await wt();ok(/尚無資料/.test(wx2)&&!wx2.includes('°'),'沒有預報顯示尚無資料',wx2);ok(Math.abs(await js(side(),"document.querySelector('.w-weather').offsetHeight")-h0w)<=4,'版面不跳動');
+ await js(side(),"document.querySelector('.ctoday').click()");await sleep(500);ok((await wt())===wx0,'按今天回到現在')}
  // 設置與連結
  await js(cap(),"document.querySelectorAll('.chip')[1].click()");ok(await until(()=>vis('settings.html'),5000),'設置打得開');const st=()=>wins('settings.html')[0];await sleep(500);
  ok(!/搜尋|剪貼簿|小工具/.test(await js(st(),"document.body.innerText")),'設置裡只有設定');

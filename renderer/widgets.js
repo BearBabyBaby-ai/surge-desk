@@ -78,17 +78,23 @@ const WICON = (code, size) => {
   return `<svg width="${size}" height="${size}" viewBox="0 0 40 40" aria-hidden="true">${inner}</svg>`;
 };
 async function renderWeather(c, mode) {
-  const draw = async (force) => {
-    const w = await sd.invoke('weather:get', force);
+  let w = null, pick = null; // pick：月曆點的那一天（2027/01/02），沒點就是現在
+  const draw = async (force) => { w = await sd.invoke('weather:get', force); show(); };
+  const show = () => {
+    if (!w) return;
+    const tall = c.body.offsetHeight;
     c.title.textContent = '天氣・' + (w.city || '');
     c.body.innerHTML = '';
     if (w.error) { c.body.append(h('div', { class: 'mut wpad' }, w.error)); }
     else {
-      const now = h('div', { class: 'wnow' }, h('span', { html: WICON(w.code, mode === 'full' ? 60 : 46) }),
-        h('div', null, h('div', { class: 'wtemp nw' }, w.temp + '°'), h('div', { class: 'mut nw wdesc' }, `${w.text}　${w.wind}　體感 ${w.feel}°`)));
+      const at = pick ? w.days.findIndex((d) => d.key === pick) : 0, p = w.days[at], isNow = !pick || pick === w.today;
+      const top = (code, big, desc) => h('div', { class: 'wnow' }, h('span', { html: WICON(code, mode === 'full' ? 60 : 46) }), h('div', null, h('div', { class: 'wtemp nw' }, big), h('div', { class: 'mut nw wdesc' }, desc)));
+      const now = !p && pick ? h('div', { class: 'mut wpad wnone', style: `min-height:${Math.max(0, tall - 28)}px` }, `${pick.slice(5)} 尚無資料`)
+        : isNow ? top(w.code, w.temp + '°', `${w.text}　${w.wind}　體感 ${w.feel}°`) : top(p.code, `${p.min}–${p.max}°`, `${p.date}　${p.text}　${p.wind}`);
       const days = h('div', { class: 'wdays' });
-      for (const d of w.days.slice(0, mode === 'full' ? 5 : 3)) {
-        days.append(h('div', { class: 'wday' }, h('span', { class: 'mut nw' }, `${d.date} ${d.week}`), h('span', { html: WICON(d.code, 26) }),
+      const from = pick ? at : w.days.findIndex((d) => d.key > w.today); // 點了日期就從那一天開始，沒點就從明天開始
+      for (const d of from < 0 ? [] : w.days.slice(from, from + (mode === 'full' ? 5 : 3))) {
+        days.append(h('div', { class: 'wday' }, h('span', { class: 'mut nw' }, d.date), h('span', { html: WICON(d.code, 26) }),
           h('span', { class: 'nw' }, `${d.min}–${d.max}°`), h('span', { class: 'mut nw small' }, `降雨 ${d.rain == null ? '－' : d.rain + '%'}`)));
       }
       c.body.append(now, days);
@@ -115,6 +121,7 @@ async function renderWeather(c, mode) {
       c.body.append(box);
     }
   };
+  addEventListener('cal:pick', (e) => { pick = e.detail; show(); });
   sd.on('store:changed', (k) => { if (k === 'weatherLoc') draw(true); });
   setInterval(() => draw(false), 30 * 60000);
   draw(false);
@@ -200,7 +207,10 @@ async function renderCalendar(c) {
   const arrow = (t, label, n) => h('button', { class: 'cnav', 'aria-label': label, title: label, onclick: () => { const d = new Date(y, m - 1 + n, 1); y = d.getFullYear(); m = d.getMonth() + 1; pick = 0; draw(); } }, t);
   const back = h('button', { class: 'cnav ctoday', onclick: () => { y = now.getFullYear(); m = now.getMonth() + 1; pick = 0; draw(); } }, '今天');
   c.head.append(h('div', { class: 'cnavs' }, arrow('‹', '上個月', -1), back, arrow('›', '下個月', 1)));
+  let told = null;
   const draw = async () => {
+    const day = pick ? `${y}/${pad2(m)}/${pad2(pick)}` : null;
+    if (day !== told) { told = day; dispatchEvent(new CustomEvent('cal:pick', { detail: day })); } // 下面的天氣跟著換到那一天
     const my = ++seq, r = await sd.invoke('lunar:month', y, m);
     if (my !== seq) return;
     c.title.textContent = `${y} 年 ${m} 月`;

@@ -24,6 +24,7 @@
 .wnow { display: flex; align-items: center; gap: 12px; padding: 12px 14px 0; }
 .wtemp { font-size: var(--f-big); line-height: 44px; }
 .wdesc { font-size: var(--f-sub); }
+.wnone { display: flex; align-items: center; justify-content: center; }
 .wdays { display: flex; gap: 6px; padding: 12px; }
 .wday { flex: 1; min-width: 0; border-radius: 14px; background: rgba(255,255,255,.82); padding: 8px 2px; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: var(--f-sub); }
 .wday .mut { font-size: var(--f-small); }

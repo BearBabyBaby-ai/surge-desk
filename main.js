@@ -644,7 +644,7 @@ function placeCapsule(width) {
   const s = r ? areaOf(at(capW)) : a;
   const b = at(Math.round(clamp(capW, 200, s.width - 40)));
   const side = sideBounds();
-  putCapsule((r && layout.nearestFree(b, side ? [side] : [], s)) || { ...b, x: clamp(b.x, s.x, s.x + s.width - b.width), y: clamp(b.y, s.y, s.y + s.height - b.height) });
+  putCapsule(layout.nearestFree(b, side ? [side] : [], s) || { ...b, x: clamp(b.x, s.x, s.x + s.width - b.width), y: clamp(b.y, s.y, s.y + s.height - b.height) });
 }
 function putCapsule(b) {
   capSpot = b;
@@ -682,7 +682,7 @@ function createCapsule() {
 
 function sideBounds() {
   const sw = sideWidth(), a = wa();
-  return sw ? { x: a.x + a.width - sw - 16, y: a.y + 84, width: sw, height: a.height - 100 } : null;
+  return sw ? { x: a.x + a.width - sw - 16, y: a.y + 10, width: sw, height: a.height - 26 } : null; // 上緣跟功能列對齊
 }
 function placeSide() {
   const sb = sideBounds();
