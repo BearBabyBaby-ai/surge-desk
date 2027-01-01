@@ -114,6 +114,7 @@ jobs:
           pwsh -ExecutionPolicy Bypass -File test/seed.ps1
           $env:OUT="$pwd\out"; mkdir out|Out-Null
           $p=Start-Process node_modules\electron\dist\electron.exe -ArgumentList @('-r',"$pwd\test\six.js","--force-device-scale-factor=$($m[2])",'.') -RedirectStandardOutput o.txt -RedirectStandardError e.txt -PassThru; if(!$p.WaitForExit(240000)){'FAIL 沒有正常結束'; taskkill /f /t /pid $p.Id|Out-Null}; Get-Content o.txt -Encoding utf8; Get-Content e.txt -Encoding utf8 | Select-String -NotMatch 'ERROR:' | Select -First 15
+          $env:UD="$pwd\udv"; $p=Start-Process node_modules\electron\dist\electron.exe -ArgumentList @('-r',"$pwd\test\view.js","--force-device-scale-factor=$($m[2])",'.') -RedirectStandardOutput o.txt -RedirectStandardError e.txt -PassThru; if(!$p.WaitForExit(120000)){'FAIL 沒有正常結束'; taskkill /f /t /pid $p.Id|Out-Null}; Get-Content o.txt -Encoding utf8
           foreach($n in 'six','remind'){ ./test/b64.ps1 "out/$n.png" }
           exit 0
   installer:
