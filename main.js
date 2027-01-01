@@ -103,12 +103,12 @@ function arrange(fences) {
 // 分類格子依項目多寡決定高度；寬高都照目前螢幕算
 function needH(f, w) {
   if (!f.cat) return fenceSize().h;
-  const cols = Math.max(1, Math.floor((w - 32) / 88)); // 對應 fence.html 的圖示大小與間距
+  const cols = Math.max(1, Math.floor((w - 31) / 82)); // 對應 fence.html 的圖示大小與間距
   return 82 + Math.max(1, Math.ceil(itemsOf(f.cat).length / cols)) * 92;
 }
 function cells(fences) {
   const a = fenceArea();
-  return layout.pack(fences.map((f) => (w) => needH(f, w)), a, 210, 400, MIN_FENCE.h, 12) || layout.grid(fences.length, a, fenceSize(), MIN_FENCE, 16);
+  return layout.pack(fences.map((f) => (w) => needH(f, w)), a, 207, 400, MIN_FENCE.h, 10) || layout.grid(fences.length, a, fenceSize(), MIN_FENCE, 16);
 }
 
 // 不能壓到的框框：其他格子、上方膠囊條、右側常駐小工具
