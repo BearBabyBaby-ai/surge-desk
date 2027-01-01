@@ -70,7 +70,9 @@ addEventListener('dragover', (e) => {
   if (!ours) return;
   unmark();
   $('fence').classList.add('over');
-  const l = tiles(), row = l.filter((t) => { const r = t.getBoundingClientRect(); return e.clientY >= r.top - 3 && e.clientY <= r.bottom + 3; });
+  const l = tiles(), box = (t) => t.getBoundingClientRect(), low = l.length ? box(l[l.length - 1]).bottom + 3 : 0;
+  const far = (t) => { const r = box(t); return Math.max(r.top - e.clientY, e.clientY - r.bottom, 0); };
+  const near = Math.min(...l.map(far)), row = e.clientY > low ? [] : l.filter((t) => far(t) === near); // 最靠近的那一排；比最後一排還低就排最後
   const next = row.find((t) => { const r = t.getBoundingClientRect(); return e.clientX < r.left + r.width / 2; }) || (row.length && l[l.indexOf(row[row.length - 1]) + 1]) || null;
   before = next;
   mark = next || l[l.length - 1] || null;
