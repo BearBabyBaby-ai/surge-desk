@@ -375,7 +375,8 @@ async function bdayColors() {
   for (const r of await Promise.all(Array.from({ length: 12 }, (_, i) => sd.invoke('lunar:month', y, i + 1)))) for (const d of r.cells) for (const x of d.items) if (x.kind === 'bday' && !map.has(who(x.name))) map.set(who(x.name), map.size % BCOLORS);
   return map;
 }
-// 搶票、特殊日期：格子不寫（名字長會切到），列在月曆下面的提示那塊
+// 搶票：格子只寫「飛機搶票／船舶搶票」，完整名稱列在月曆下面的提示那塊；特殊日期只列在下面
+const tkLabel = (items) => { const s = new Set(items.filter((x) => x.kind === 'tk').map((x) => (/船|輪|艙/.test(x.name) ? '船舶' : '飛機'))); return s.size > 1 ? '機船搶票' : [...s][0] + '搶票'; };
 const isInfo = (x) => x.kind === 'tk' || x.kind === 'sp';
 const infoName = (x) => x.name + (x.kind === 'tk' ? ' 搶票' : '');
 async function renderCalendar(c) {
@@ -405,7 +406,7 @@ async function renderCalendar(c) {
     for (const w of '日一二三四五六') grid.append(h('div', { class: 'lwk' }, w));
     for (let i = 0; i < r.lead; i++) grid.append(h('div'));
     for (const d of r.cells) {
-      const it = d.items.find((x) => !isInfo(x)), today = d.d === now.getDate() && m === now.getMonth() + 1 && y === now.getFullYear();
+      const hit = d.items.find((x) => x.kind !== 'sp'), it = hit && hit.kind === 'tk' ? { ...hit, name: tkLabel(d.items) } : hit, today = d.d === now.getDate() && m === now.getMonth() + 1 && y === now.getFullYear();
       const cell = h('button', { class: 'lcell' + (it ? ' ' + kindOf(it) : '') + (today ? ' today' : '') + (pick === d.d ? ' pick' : ''), title: d.items.map((x) => x.name).join('、') },
         h('span', { class: 'ld' }, String(d.d)), it && h('span', { class: 'll' + (it.name.length > 4 ? ' long' : '') }, it.name));
       cell.addEventListener('click', () => {
