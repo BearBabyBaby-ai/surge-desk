@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'">
+<title>更新</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+body { padding: 10px 14px 24px; }
+.box { height: 100%; background: linear-gradient(135deg, #e6f7f0, #edfafb); border: 1.5px solid #fff; border-radius: var(--r-card); box-shadow: var(--shadow); padding: 20px 24px; display: flex; flex-direction: column; gap: 12px; }
+.top { display: flex; align-items: center; gap: 12px; color: var(--title); font-size: 18px; }
+.top img { width: 44px; height: 44px; border-radius: 50%; flex: none; }
+.msg { flex: 1; line-height: 1.6; color: var(--ink2); }
+.row { display: flex; justify-content: flex-end; gap: 10px; }
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="top"><img src="img/logo.png" alt=""><span id="t"></span></div>
+  <div class="msg" id="m"></div>
+  <div class="row"><button class="btn" id="no">取消</button><button class="btn pri" id="ok"></button></div>
+</div>
+<script src="common.js"></script>
+<script src="update.js"></script>
+</body>
+</html>

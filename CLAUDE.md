@@ -28,10 +28,24 @@ Windows 桌面整理＋小工具程式，主角 SURGE、套 Surge 主題。
 - 簽章：用雲端 key 資料夾的 熊寶_程式碼簽章.pfx（密碼在同資料夾說明檔），`osslsigncode sign -h sha256`，驗證簽署者顯示「熊寶」。簽章檔與密碼禁止上傳 GitHub、禁止寫進任何檔案。
 - 交付命名：`Surge桌面_電腦版_版本號.exe`（例：Surge桌面_電腦版_1.0.0.exe），放 repo 的 `download/` 或雲端「桌面整理」資料夾，給短連結文字（例：「電腦版 1.0.0」）。
 
+- 下載檔要附更新清單：把簽章好的 exe 放進 `download/` 後執行 `node scripts/installer-manifest.js`，產生 `update/installer.json` 一起推上去，否則使用者收不到新版。單檔上限 100 MB。
+
+## 一鍵收納與格子不重疊（1.0.1 起）
+- 一鍵收納（系統匣、格子右鍵選單）：桌面（含公用桌面）項目依副檔名分九類（lib/category.js），同類型放同一個格子。只是集中顯示，檔案留在桌面原位，不搬、不刪。重按不會重複建格子；桌面上已沒有的類型會收掉格子。
+- 格子可自由移動，但不能和其他格子、上方膠囊條、右側常駐小工具重疊：放開時壓到就移到最近的空位，沒空位回原位；縮放碰到就停；放不下才縮小重排（lib/layout.js）。
+
+## 自動更新（1.0.1 起，做法同 Surge）
+- 啟動 8 秒後檢查，之後每 6 小時一次；都只讀本程式庫 main 的 update/，暫存放 userData 的 web-update、installer-update。
+- 線上更新：`update/web.json`，只換 renderer 畫面檔，逐檔核對 SHA-256。每次改畫面檔：升 package.json 的 version → `node scripts/update-manifest.js` → 一起推。
+- 底層（main.js、lib、preload）有改：package.json 的 `deskNative` 加一並升 version，舊安裝檔就不會套用新畫面檔，改走新版安裝檔。
+- 新版安裝檔：`update/installer.json`，背景下載、核對 SHA-256 與大小；按「立即安裝」用 /S --updated --force-run，按取消則在結束程式時用 /S --updated 安裝。
+- .gitattributes 固定不轉換換行，否則 Windows 建置的畫面檔雜湊會和清單不同。
+
 ## 程式結構
 - main.js：主程序（收納格子視窗、膠囊條、側邊小工具、F7 面板、Alt+D 搜尋、Alt+V 剪貼簿、系統匣、快捷鍵、雙擊桌面空白處）。
 - lib/win32.js：koffi 呼叫 user32（釘在桌面、偵測桌面空白處雙擊、貼上）。
 - lib/indexer.js：全磁碟索引（worker thread）。lib/collect.js：桌面散檔複製核對。
 - lib/ocr.js + lib/ocrproc.js：離線文字辨識（utilityProcess，語言檔由 127.0.0.1 提供；tesseract.js 在 Electron 內會被判成瀏覽器環境，所以不能直接給本機路徑）。
 - lib/todoparse.js（自然語氣日期時間）、lib/lunar.js（農曆節氣）、lib/weather.js（Open-Meteo，免金鑰）、lib/id3.js（音樂標籤）。
+- lib/category.js（一鍵收納分類）、lib/layout.js（格子不重疊排版）、lib/updater.js（自動更新）。
 - renderer/：各視窗畫面，theme.css 為 Surge 主題參數。

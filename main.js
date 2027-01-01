@@ -14,10 +14,11 @@ const ocr = require('./lib/ocr');
 const { collect } = require('./lib/collect');
 const { CATS, categoryOf } = require('./lib/category');
 const layout = require('./lib/layout');
+const U = require('./lib/updater');
 
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 
-const RENDER = path.join(__dirname, 'renderer');
+const page = (file) => path.join(U.dir(), file); // 畫面檔位置：有線上更新過就用更新檔，沒有就用內建
 const PRELOAD = path.join(__dirname, 'preload.js');
 let store;
 const fenceWins = new Map();
@@ -67,7 +68,9 @@ function fenceArea() {
   const a = wa();
   return { x: a.x + 24, y: a.y + 84, width: a.width - sideWidth() - 80, height: a.height - 100 };
 }
-const MIN_FENCE = { w: 220, h: 160 };
+const MIN_FENCE = { w: 160, h: 120 }; // 自動排列時最小縮到這樣
+const MIN_DRAG = { w: 220, h: 160 }; // 手動縮放的最小尺寸
+const areaOf = (b) => screen.getDisplayMatching(b).workArea; // 格子所在的那個螢幕
 function setR(f, b) {
   const a = wa();
   f.r = { x: (b.x - a.x) / a.width, y: (b.y - a.y) / a.height, w: b.width / a.width, h: b.height / a.height };
@@ -75,24 +78,33 @@ function setR(f, b) {
 
 function arrange(fences) {
   const cells = layout.grid(fences.length, fenceArea(), fenceSize(), MIN_FENCE, 16);
-  if (cells) fences.forEach((f, i) => setR(f, cells[i]));
-  return !!cells;
+  fences.forEach((f, i) => setR(f, cells[i]));
 }
 
 // 不能壓到的框框：其他格子、上方膠囊條、右側常駐小工具
 function obstacles(exceptId) {
-  const out = [];
+  const out = bars();
   for (const [id, w] of fenceWins) if (id !== exceptId && !w.isDestroyed()) out.push(w.getBounds());
-  return out.concat(bars());
+  return out;
 }
-const bars = () => [capsuleWin, sideWin].filter((w) => w && !w.isDestroyed() && w.isVisible()).map((w) => w.getBounds());
+function bars() {
+  const out = [];
+  if (capsuleWin && !capsuleWin.isDestroyed()) out.push(capsuleWin.getBounds());
+  const side = sideBounds();
+  if (side) out.push(side);
+  return out;
+}
 
-// 依序決定每個格子的位置，重疊的移到最近的空位
+// 依序決定每個格子的位置，重疊的移到最近的空位；有格子放不下就全部排成格狀
 function resolved(fences) {
-  const done = [], m = new Map();
+  const done = bars(), m = new Map();
   for (const f of fences) {
     const b = boundsOf(f);
-    const p = layout.nearestFree(b, done, wa()) || b;
+    const p = layout.nearestFree(b, done, areaOf(b));
+    if (!p) {
+      const cells = layout.grid(fences.length, fenceArea(), fenceSize(), MIN_FENCE, 16);
+      return new Map(fences.map((x, i) => [x.id, cells[i]]));
+    }
     done.push(p); m.set(f.id, p);
   }
   return m;
@@ -112,8 +124,9 @@ function placeNew(f, placed) {
 function boundsOf(f) {
   const a = wa();
   const r = f.r || { x: 0.02, y: 0.1, w: 0.19, h: 0.4 };
-  const w = Math.round(clamp(r.w * a.width, 220, a.width)), h = Math.round(clamp(r.h * a.height, 160, a.height));
-  return { x: Math.round(a.x + clamp(r.x * a.width, 0, a.width - w)), y: Math.round(a.y + clamp(r.y * a.height, 0, a.height - h)), width: w, height: h };
+  const b = { x: Math.round(a.x + r.x * a.width), y: Math.round(a.y + r.y * a.height), width: Math.round(r.w * a.width), height: Math.round(r.h * a.height) };
+  const s = areaOf(b), width = Math.min(b.width, s.width), height = Math.min(b.height, s.height);
+  return { x: clamp(b.x, s.x, s.x + s.width - width), y: clamp(b.y, s.y, s.y + s.height - height), width, height };
 }
 
 function saveBounds(id, b) {
@@ -124,15 +137,24 @@ function saveBounds(id, b) {
   store.set('fences', fences);
 }
 
+// 格子目前確定的位置（沒有重疊的）
+const spot = new Map();
+function putFence(id, b) {
+  spot.set(id, b);
+  const w = fenceWins.get(id);
+  if (!w || w.isDestroyed()) return;
+  const c = w.getBounds();
+  if (c.x !== b.x || c.y !== b.y || c.width !== b.width || c.height !== b.height) w.setBounds(b);
+}
+
 // 拖曳放開後：壓到別的框框就移到最近的空位，沒有空位就回到原本的位置
-function settle(f0, win) {
-  if (win.isDestroyed()) return;
-  const f = store.get('fences', []).find((x) => x.id === f0.id);
-  if (!f) return;
+function settle(id) {
+  const win = fenceWins.get(id);
+  if (!win || win.isDestroyed()) return;
   const b = win.getBounds();
-  const p = layout.nearestFree(b, obstacles(f.id), wa()) || boundsOf(f);
-  if (p.x !== b.x || p.y !== b.y) win.setBounds(p);
-  saveBounds(f.id, p);
+  const p = layout.nearestFree(b, obstacles(id), areaOf(b)) || spot.get(id);
+  putFence(id, p);
+  saveBounds(id, p);
 }
 
 // 分類格子看的是桌面（自己的桌面＋所有使用者共用的桌面），一般格子看對應資料夾
@@ -166,21 +188,25 @@ function watchFence(f) {
 function unwatchFence(id) { for (const w of watchers.get(id) || []) { try { w.close(); } catch (e) {} } watchers.delete(id); }
 
 function createFence(f, b) {
-  const win = baseWin({ ...(b || boundsOf(f)), minWidth: 220, minHeight: 160 });
-  win.loadFile(path.join(RENDER, 'fence.html'), { query: { id: f.id } });
+  spot.set(f.id, b);
+  const win = baseWin({ ...b });
+  win.loadFile(page('fence.html'), { query: { id: f.id } });
   win.once('ready-to-show', () => { win.showInactive(); win32.pinToDesktop(win); });
   let mt = null;
-  win.on('moved', () => { clearTimeout(mt); mt = setTimeout(() => settle(f, win), 200); });
+  win.on('moved', () => { clearTimeout(mt); mt = setTimeout(() => settle(f.id), 200); });
   win.on('system-context-menu', (e) => { e.preventDefault(); fenceMenu(win, f.id); });
-  win.on('closed', () => { fenceWins.delete(f.id); unwatchFence(f.id); });
+  win.on('closed', () => { clearTimeout(mt); fenceWins.delete(f.id); spot.delete(f.id); unwatchFence(f.id); });
   fenceWins.set(f.id, win);
   watchFence(f);
 }
 
-function layoutAll() {
+function layoutFences() {
   const fences = store.get('fences', []), at = resolved(fences);
-  for (const f of fences) { const w = fenceWins.get(f.id); if (w && !w.isDestroyed()) w.setBounds(at.get(f.id)); }
+  for (const f of fences) putFence(f.id, at.get(f.id));
+}
+function layoutAll() {
   placeSide(); placeCapsule();
+  layoutFences();
 }
 
 function iconCache() { if (!iconCache.m) iconCache.m = new Map(); return iconCache.m; }
@@ -238,8 +264,9 @@ function addAndPlace(fences, added) {
   fences.push(...added);
   if (!ok) arrange(fences);
   store.set('fences', fences);
-  for (const f of added) createFence(f);
-  if (!ok) layoutAll();
+  const at = resolved(fences);
+  for (const f of added) createFence(f, at.get(f.id));
+  layoutFences();
 }
 
 // 列出桌面上某一類的項目；不給類別就全部
@@ -264,7 +291,8 @@ async function tidy() {
   if (tidying) return;
   tidying = true;
   try {
-    const items = (await listFolder({ cat: '*' })) || [];
+    const items = await listFolder({ cat: '*' });
+    if (!items) { dialog.showMessageBox({ type: 'warning', title: 'Surge 桌面', message: '讀不到桌面，沒有收納', buttons: ['知道了'] }); return; }
     const have = new Set(items.map((i) => categoryOf(i.name, i.isDir)));
     let fences = store.get('fences', []);
     for (const f of fences.filter((x) => x.cat && !have.has(x.cat))) { const w = fenceWins.get(f.id); fenceWins.delete(f.id); if (w && !w.isDestroyed()) w.close(); }
@@ -316,24 +344,26 @@ function placeCapsule(width) {
 }
 function createCapsule() {
   capsuleWin = baseWin({ width: 640, height: 68 });
-  capsuleWin.loadFile(path.join(RENDER, 'capsule.html'));
+  capsuleWin.loadFile(page('capsule.html'));
   capsuleWin.once('ready-to-show', () => { placeCapsule(); capsuleWin.showInactive(); win32.pinToDesktop(capsuleWin); });
 }
 
+function sideBounds() {
+  const sw = sideWidth(), a = wa();
+  return sw ? { x: a.x + a.width - sw - 16, y: a.y + 84, width: sw, height: a.height - 100 } : null;
+}
 function placeSide() {
-  const sw = sideWidth();
-  if (!sw) { if (sideWin && !sideWin.isDestroyed()) sideWin.hide(); return; }
+  const sb = sideBounds();
+  if (!sb) { if (sideWin && !sideWin.isDestroyed()) sideWin.hide(); return; }
   if (!sideWin || sideWin.isDestroyed()) return createSide();
-  const a = wa();
-  sideWin.setBounds({ x: a.x + a.width - sw - 16, y: a.y + 84, width: sw, height: a.height - 100 });
+  sideWin.setBounds(sb);
   if (!sideWin.isVisible()) sideWin.showInactive();
 }
 function createSide() {
-  const sw = sideWidth();
-  if (!sw) return;
-  const a = wa();
-  sideWin = baseWin({ x: a.x + a.width - sw - 16, y: a.y + 84, width: sw, height: a.height - 100 });
-  sideWin.loadFile(path.join(RENDER, 'side.html'));
+  const sb = sideBounds();
+  if (!sb) return;
+  sideWin = baseWin({ ...sb });
+  sideWin.loadFile(page('side.html'));
   sideWin.once('ready-to-show', () => { sideWin.showInactive(); win32.pinToDesktop(sideWin); });
 }
 
@@ -348,7 +378,7 @@ function popup(getter, setter, file, size) {
   if (w && !w.isDestroyed() && w.isVisible()) { w.hide(); return null; }
   if (!w || w.isDestroyed()) {
     w = baseWin({ ...size(), alwaysOnTop: true });
-    w.loadFile(path.join(RENDER, file));
+    w.loadFile(page(file));
     w.on('blur', () => { if (!w.isDestroyed() && !w.webContents.isDevToolsOpened()) w.hide(); });
     w.on('close', (e) => { if (!quitting) { e.preventDefault(); w.hide(); } });
     setter(w);
@@ -492,12 +522,55 @@ function scanMusic() {
 }
 function createPlayer() {
   playerWin = new BrowserWindow({ show: false, skipTaskbar: true, webPreferences: { preload: PRELOAD, contextIsolation: true, backgroundThrottling: false } });
-  playerWin.loadFile(path.join(RENDER, 'player.html'));
+  playerWin.loadFile(page('player.html'));
 }
+
+// ───── 更新（跟 Surge 一樣：畫面檔線上更新＋新版安裝檔背景下載）─────
+const NATIVE = require('./package.json').deskNative; // 底層編號：main.js、lib、preload 有改就加一
+let updateWin = null, updateInfo = null;
+const asked = new Set();
+function askUpdate(kind, version) {
+  if (!version || asked.has(kind + version)) return;
+  asked.add(kind + version);
+  updateInfo = { kind, version };
+  if (updateWin && !updateWin.isDestroyed()) { updateWin.webContents.send('update:changed'); return; }
+  const a = wa(), width = Math.min(470, a.width - 40), height = 260;
+  updateWin = baseWin({ x: Math.round(a.x + (a.width - width) / 2), y: Math.round(a.y + (a.height - height) / 2), width, height, alwaysOnTop: true });
+  updateWin.loadFile(page('update.html'));
+  updateWin.once('ready-to-show', () => updateWin.showInactive());
+  updateWin.on('closed', () => { updateWin = null; });
+}
+let checking = false;
+async function checkUpdate() {
+  if (checking) return;
+  checking = true;
+  try {
+    // 有新版安裝檔就只問安裝（安裝檔已含最新畫面），沒有才看畫面檔
+    const v = await U.checkInstaller().catch(() => null);
+    if (v) askUpdate('installer', v);
+    else askUpdate('web', await U.check(NATIVE).catch(() => null));
+  } finally { checking = false; }
+}
+// 畫面檔更新後，所有視窗改讀新的畫面檔
+function reloadPages() {
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (w === updateWin || w.isDestroyed()) continue;
+    const u = new URL(w.webContents.getURL());
+    w.loadFile(page(path.basename(u.pathname)), { search: u.search });
+  }
+}
+handle('update:info', () => updateInfo);
+handle('update:later', () => { if (updateWin) updateWin.close(); });
+handle('update:apply', () => {
+  const k = updateInfo && updateInfo.kind;
+  if (k === 'web') { U.apply(); reloadPages(); } else if (k === 'installer') { if (!U.installNow(true)) return false; quitting = true; setTimeout(() => app.quit(), 300); }
+  if (updateWin) updateWin.close();
+  return true;
+});
 
 // ───── 系統匣 ─────
 function buildTray() {
-  const img = nativeImage.createFromPath(path.join(RENDER, 'img', 'logo.png')).resize({ width: 32, height: 32 });
+  const img = nativeImage.createFromPath(page('img/logo.png')).resize({ width: 32, height: 32 });
   tray = new Tray(img);
   tray.setToolTip('Surge 桌面');
   const menu = () => Menu.buildFromTemplate([
@@ -554,16 +627,16 @@ handle('fence:rename', (e, id, name) => {
 handle('fence:resize', (e, id, b) => {
   const win = BrowserWindow.fromWebContents(e.sender);
   if (!win) return;
-  const a = wa();
-  const nb = layout.limitResize(win.getBounds(), { width: Math.round(clamp(b.width, MIN_FENCE.w, a.width)), height: Math.round(clamp(b.height, MIN_FENCE.h, a.height)) }, obstacles(id), a);
-  win.setBounds(nb);
+  const a = areaOf(win.getBounds());
+  const nb = layout.limitResize(win.getBounds(), { width: Math.round(clamp(b.width, MIN_DRAG.w, a.width)), height: Math.round(clamp(b.height, MIN_DRAG.h, a.height)) }, obstacles(id), a);
+  putFence(id, nb);
   saveBounds(id, nb);
 });
 handle('fence:bounds', (e) => BrowserWindow.fromWebContents(e.sender).getBounds());
 handle('collect:start', (e, id) => startCollect(id));
 
 handle('store:get', (e, key, def) => store.get(key, def));
-handle('store:set', (e, key, val) => { store.set(key, val); broadcast('store:changed', key); if (key === 'pins') { placeSide(); } return true; });
+handle('store:set', (e, key, val) => { store.set(key, val); broadcast('store:changed', key); if (key === 'pins') { placeSide(); layoutFences(); } return true; });
 handle('todo:parse', (e, text) => todoparse.parse(text));
 handle('lunar:today', () => lunar.today());
 handle('lunar:month', (e, y, m) => lunar.month(y, m));
@@ -575,7 +648,7 @@ handle('weather:get', async (e, force) => {
 });
 handle('weather:find', async (e, name) => { try { return await weather.findCity(name); } catch (err) { return []; } });
 
-handle('capsule:width', (e, w) => placeCapsule(w));
+handle('capsule:width', (e, w) => { placeCapsule(w); layoutFences(); });
 handle('panel:toggle', (e, focus) => togglePanel(focus));
 handle('popup:hide', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w) w.hide(); });
 
@@ -615,6 +688,7 @@ handle('player:tracks', () => tracks.map((t) => t.file));
 // ───── 啟動 ─────
 app.whenReady().then(() => {
   store = new Store(app.getPath('userData'));
+  U.init({ dataDir: app.getPath('userData'), bundled: path.join(__dirname, 'renderer'), version: app.getVersion(), canInstall: app.isPackaged && process.platform === 'win32' });
   if (!store.get('fences')) { const d = defaultFences(); arrange(d); store.set('fences', d); }
   const tess = app.isPackaged ? path.join(process.resourcesPath, 'tessdata') : path.join(__dirname, 'tessdata');
   ocr.init(tess, path.join(app.getPath('userData'), 'tess-cache'));
@@ -632,6 +706,8 @@ app.whenReady().then(() => {
   win32.watchDesktopDoubleClick(() => togglePanel());
   const keys = { 'Alt+D': toggleSearch, 'Alt+V': toggleClip, F7: () => togglePanel() };
   for (const [k, fn] of Object.entries(keys)) { try { if (!globalShortcut.register(k, fn)) console.error('快捷鍵被占用', k); } catch (e) {} }
+  setTimeout(checkUpdate, 8000);
+  setInterval(checkUpdate, 6 * 3600 * 1000); // 常駐程式不常重開，每 6 小時再看一次
   screen.on('display-metrics-changed', layoutAll);
   screen.on('display-added', layoutAll);
   screen.on('display-removed', layoutAll);
@@ -639,4 +715,4 @@ app.whenReady().then(() => {
 app.on('second-instance', () => togglePanel());
 app.on('window-all-closed', (e) => { if (!quitting) e.preventDefault(); });
 app.on('before-quit', () => { quitting = true; if (store) store.flush(); });
-app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('will-quit', () => { globalShortcut.unregisterAll(); U.installNow(false); }); // 已下載好新版就在結束時安裝

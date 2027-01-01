@@ -2,7 +2,7 @@ name: build
 on:
   push:
     branches: [main]
-    paths-ignore: ['download/**', 'CLAUDE.md']
+    paths-ignore: ['download/**', 'update/**', 'CLAUDE.md']
   workflow_dispatch:
 permissions:
   contents: write
