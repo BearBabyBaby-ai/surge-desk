@@ -68,7 +68,12 @@
 .lcell .ll.long { font-size: 10px; line-height: 11px; letter-spacing: -.4px; }
 .fest { background: #e6f7f0; color: #0f6f5f; box-shadow: inset 0 0 0 1px #3fb1a5; }
 .bday { background: #fbe3c2; color: #b45a12; box-shadow: inset 0 0 0 1px #f08a5b; }
-.lcell.today { background: var(--teal); color: #fff; }
+.lcell.lun .ll { color: #8a7458; }
+.lcell.term .ll { color: #0f7a68; }
+.lcell.tk .ll, .lcell.sp .ll { color: #b8600f; }
+.crow.todo { background: #f0f4d8; color: #5d6b1e; box-shadow: inset 0 0 0 1px #a8b94a; }
+.w-lunar .nolist .lgrid { padding-bottom: 10px; }
+.lcell.today, .lcell.today .ll { background: var(--teal); color: #fff; }
 .lcell.pick { box-shadow: inset 0 0 0 2px var(--teal); }
 .cnext { padding: 8px 10px 12px; display: flex; flex-direction: column; gap: 4px; }
 .crow { display: flex; align-items: center; gap: 10px; height: 25px; padding: 0 12px; border-radius: 999px; font-size: var(--f-sub); }

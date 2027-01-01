@@ -93,6 +93,7 @@ jobs:
           Start-Sleep 2; if(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | ? CommandLine -like '*tools.ps1*'){'FAIL 底層程序沒關'}else{'PASS 結束後沒有殘留程序'}
           ./test/b64.ps1 out/new.png
           ./test/b64.ps1 out/wx.png
+          ./test/b64.ps1 out/cal.png
           ./test/b64.ps1 out/files.png
           exit 0
   installer:

@@ -219,19 +219,24 @@ async function renderCalendar(c) {
     for (let i = 0; i < r.lead; i++) grid.append(h('div'));
     for (const d of r.cells) {
       const it = d.items[0], today = d.d === now.getDate() && m === now.getMonth() + 1 && y === now.getFullYear();
-      const cell = h('button', { class: 'lcell' + (it ? ' ' + it.kind : '') + (today ? ' today' : '') + (pick === d.d ? ' pick' : ''), title: d.items.map((x) => x.name).join('、') || null },
+      const cell = h('button', { class: 'lcell' + (it ? ' ' + it.kind : '') + (today ? ' today' : '') + (pick === d.d ? ' pick' : ''), title: d.items.map((x) => x.name).join('、') },
         h('span', { class: 'ld' }, String(d.d)), it && h('span', { class: 'll' + (it.name.length > 4 ? ' long' : '') }, it.name));
       cell.addEventListener('click', () => { pick = pick === d.d ? 0 : d.d; draw(); });
       grid.append(cell);
     }
     const sel = pick && r.cells[pick - 1];
-    const list = sel ? sel.items.map((x) => ({ ...x, t: `${pad2(m)}/${pad2(sel.d)}` })) : r.next.map((x) => ({ ...x, t: x.date, n: x.days ? x.days + ' 天後' : '今天' }));
+    const onDay = (t) => { const a = new Date(t.at); return !t.done && t.at && a.getFullYear() === y && a.getMonth() + 1 === m && a.getDate() === pick; };
+    const todos = sel ? (await sd.invoke('store:get', 'todos', [])).filter(onDay).sort(byAt) : [];
+    if (my !== seq) return;
+    // 點的那天只列生日、節慶、待辦事項；都沒有就整行不顯示
+    const list = sel ? [...sel.items.filter((x) => x.kind === 'bday' || x.kind === 'fest'), ...todos.map((t) => ({ kind: 'todo', name: t.text, n: t.hasTime ? fmtDate(t.at, true).slice(-5) : '待辦' }))].map((x) => ({ ...x, t: `${pad2(m)}/${pad2(sel.d)}` })) : r.next.map((x) => ({ ...x, t: x.date, n: x.days ? x.days + ' 天後' : '今天' }));
     const rows = h('div', { class: 'cnext' }, list.map((x) => h('div', { class: 'crow ' + x.kind }, h('span', { class: 'nw' }, x.t), h('span', { class: 'cn' }, x.name), h('span', { class: 'nw small' }, x.n || ''))));
-    if (!list.length) rows.append(h('div', { class: 'mut small' }, `${pad2(m)}/${pad2(pick)} 沒有生日或節慶`));
-    c.body.replaceChildren(grid, rows);
+    c.body.replaceChildren(grid, ...(list.length ? [rows] : []));
+    c.body.classList.toggle('nolist', !list.length);
   };
   draw();
   sd.on('cal:changed', draw); // 雲端資料有增減
+  sd.on('store:changed', (k) => { if (k === 'todos' && pick) draw(); });
   setInterval(() => { const d = new Date(); if (d.toDateString() === now.toDateString()) return; now = d; y = d.getFullYear(); m = d.getMonth() + 1; pick = 0; draw(); }, 30000); // 換日
 }
 
