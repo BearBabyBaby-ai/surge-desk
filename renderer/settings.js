@@ -2,6 +2,16 @@
 const list = document.getElementById('list');
 const act = (label, op, cls, k) => h('button', { class: 'row ' + (cls || ''), onclick: () => sd.invoke('settings:do', op) }, label, k && h('span', { class: 'k' }, k));
 const sw = (label, op, on, arg) => h('button', { class: 'row' + (on ? ' on' : ''), role: 'switch', 'aria-checked': String(!!on), onclick: async () => { await sd.invoke('settings:do', op, arg); draw(); } }, label, h('span', { class: 'sw' }));
+let typing = false;
+function pwRow(s) { // 記帳、待辦雲端用的連線密碼
+  if (s.webOn) return [h('div', { class: 'row still' }, s.todo === 'old' ? '已連線（雲端程式還沒更新，待辦先存在這台電腦）' : '記帳、待辦已連線', h('button', { class: 'btn sm k', onclick: async () => { await sd.invoke('settings:do', 'webOut'); draw(); } }, '登出'))];
+  if (!typing) return [h('button', { class: 'row', onclick: () => { typing = true; draw(); } }, '輸入連線密碼', h('span', { class: 'k' }, '記帳、待辦雲端'))];
+  const inp = h('input', { class: 'field', type: 'password', placeholder: '跟熊寶WebOS 同一組', 'aria-label': '連線密碼' }), msg = h('span', { class: 'k' });
+  const go = async () => { if (!inp.value.trim()) return; msg.textContent = '連線中…'; const r = await sd.invoke('web:login', inp.value); if (r.ok) { typing = false; draw(); } else msg.textContent = r.error; };
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  setTimeout(() => inp.focus(), 0);
+  return [h('div', { class: 'row still link' }, inp, h('button', { class: 'btn sm pri', onclick: go }, '連線')), h('div', { class: 'row still' }, msg)];
+}
 // 連結熊寶WebOS：貼一次試算表連結，只存在這台電腦
 let linking = false;
 function linkRow(s) {
@@ -23,6 +33,7 @@ async function draw() {
     ...[['lunar', '月曆'], ['weather', '天氣'], ['todo', '待辦'], ['memo', '隨記']].map(([k, n]) => sw(n, 'pin', s.pins.includes(k), k)),
     h('div', { class: 'sec' }, '月曆資料'),
     ...linkRow(s),
+    ...pwRow(s),
     h('div', { class: 'sec' }, '其他'),
     sw('顯示桌面原本圖示', 'icons', !s.iconsHide), sw('開機自動啟動', 'autostart', s.autostart),
     act('結束 Surge 桌面', 'quit'));

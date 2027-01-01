@@ -27,40 +27,127 @@ function widgetCard(key, mode, pins) {
   return { card, head, title, body };
 }
 
+// ───── 共用：拉高、清單輸入、跳出表單 ─────
+const EDIT = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M3 13l.6-2.8L10.8 3a1.3 1.3 0 0 1 1.9 0l.3.3a1.3 1.3 0 0 1 0 1.9L5.8 12.4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>';
+// 框框下緣往下拖就變高，放開記住
+async function growable(c, key, mode) {
+  const at = mode + '.' + key, set = (v) => { c.card.classList.add('grown'); c.card.style.height = v + 'px'; };
+  const grip = h('div', { class: 'grip', title: '往下拖可以拉高', role: 'separator', 'aria-label': '拖曳調整高度' });
+  c.card.append(grip);
+  grip.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault(); grip.setPointerCapture(e.pointerId);
+    const y = e.clientY, was = c.card.offsetHeight; let v = 0;
+    const move = (x) => { v = Math.round(Math.max(130, Math.min(1200, was + x.clientY - y))); set(v); c.card.scrollIntoView({ block: 'nearest' }); };
+    const up = async () => {
+      for (const [k, f] of [['pointermove', move], ['pointerup', up], ['pointercancel', up]]) removeEventListener(k, f);
+      if (v) await sd.invoke('store:set', 'wH', { ...await sd.invoke('store:get', 'wH', {}), [at]: v });
+    };
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  });
+  const v = (await sd.invoke('store:get', 'wH', {}))[at];
+  if (v) set(v);
+}
+// 輸入框：點「新增」或「修改」才出現，按確定（或 Enter）才存
+function editBox(text, hint, onOk, onEnd) {
+  const inp = h('textarea', { class: 'field tin', rows: '1', placeholder: hint, 'aria-label': '輸入內容' });
+  inp.value = text;
+  const fit = () => { inp.style.height = 'auto'; inp.style.height = Math.min(160, inp.scrollHeight + 3) + 'px'; };
+  const ok = async () => { const v = inp.value.trim(); if (!v || box.dataset.busy) return; box.dataset.busy = '1'; bOk.disabled = true; bOk.textContent = '儲存中…'; try { await onOk(v); } finally { onEnd(); } };
+  const bOk = h('button', { class: 'btn sm pri tok', onclick: ok }, '確定');
+  const box = h('div', { class: 'tedit' }, inp, h('div', { class: 'teb' }, h('button', { class: 'btn sm', onclick: onEnd }, '取消'), bOk));
+  inp.addEventListener('input', fit);
+  inp.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); ok(); } else if (e.key === 'Escape') { e.stopPropagation(); onEnd(); }
+  });
+  setTimeout(() => { fit(); inp.focus(); inp.setSelectionRange(text.length, text.length); }, 0);
+  return box;
+}
+const icoBtn = (cls, label, html, fn) => h('button', { class: 'tdel ' + cls, title: label, 'aria-label': label, html, onclick: (e) => { e.stopPropagation(); fn(); } });
+// 跳出來的表單，蓋在同一個視窗上
+function sheet(title, ...kids) {
+  document.querySelectorAll('.sheet').forEach((x) => x.remove());
+  const el = h('div', { class: 'sheet' }, h('div', { class: 'sbox' }, h('div', { class: 'shead' }, h('span', null, title), h('button', { class: 'tdel on sx', 'aria-label': '關閉', html: ICON.x, onclick: () => close() })), h('div', { class: 'sbody' }, kids)));
+  const esc1 = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  const close = () => { el.remove(); removeEventListener('keydown', esc1, true); };
+  addEventListener('keydown', esc1, true);
+  el.addEventListener('pointerdown', (e) => { if (e.target === el) close(); });
+  document.body.append(el);
+  return { el, close };
+}
+// 欄位：[名稱, 類型, 選項]；回傳 { 名稱: 值 }
+function askForm(title, fields, onSave) {
+  const box = {}, err = h('div', { class: 'serr' });
+  const form = h('form', { class: 'sform' });
+  for (const f of fields) {
+    const el = f.opts ? h('select', { class: 'field' }, f.opts.map((o) => h('option', { value: o }, o || '（不填）'))) : f.type === 'area' ? h('textarea', { class: 'field', rows: '2' }) : h('input', { class: 'field', type: f.type || 'text', placeholder: f.hint || '', min: f.type === 'number' ? '0' : null, step: f.type === 'number' ? 'any' : null });
+    el.name = f.name; el.setAttribute('aria-label', f.label || f.name);
+    if (f.value != null) el.value = f.value;
+    box[f.name] = el;
+    form.append(h('label', { class: f.half ? 'half' : '' }, h('span', null, f.label || f.name), el));
+  }
+  const save = h('button', { class: 'btn sm pri', type: 'submit' }, '儲存');
+  form.append(err, h('div', { class: 'teb' }, h('button', { class: 'btn sm', type: 'button', onclick: () => s.close() }, '取消'), save));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (save.disabled) return;
+    const v = Object.fromEntries(Object.entries(box).map(([k, el]) => [k, el.value.trim()]));
+    for (const f of fields) if (f.need && !(f.type === 'number' ? Number(v[f.name]) > 0 : v[f.name])) { err.textContent = '請輸入' + (f.label || f.name); box[f.name].focus(); return; }
+    for (const f of fields) if (f.type === 'date') v[f.name] = v[f.name].replace(/-/g, '/');
+    err.textContent = ''; save.disabled = true; save.textContent = '儲存中…';
+    const r = await onSave(v).catch(() => ({ error: '沒有成功，請稍後再試' }));
+    if (r.ok) return s.close();
+    save.disabled = false; save.textContent = '儲存'; err.textContent = r.error;
+  });
+  const s = sheet(title, form);
+  const first = fields.find((f) => f.need) || fields[0];
+  setTimeout(() => box[first.name].focus(), 0);
+  return box;
+}
+// 連線密碼：跟熊寶WebOS 同一組，輸入一次就好
+function askPw(then) {
+  askForm('輸入連線密碼', [{ name: 'pw', label: '跟熊寶WebOS 同一組，輸入一次就好', type: 'password', need: true }], async (v) => {
+    const r = await sd.invoke('web:login', v.pw);
+    if (r.ok && then) setTimeout(then, 0);
+    return r;
+  });
+}
+const needPw = async (fn) => ((await sd.invoke('web:money')).on ? fn() : askPw(fn));
+
 // ───── 待辦 ─────
 async function renderTodo(c, mode) {
-  const draw = async () => {
-    const todos = await sd.invoke('store:get', 'todos', []);
-    const open = todos.filter((t) => !t.done).sort(byAt);
-    const done = todos.filter((t) => t.done).sort(byAt);
+  let edit = null, seq = 0; // edit：正在輸入的那一則（'new'＝新增）
+  const add = h('button', { class: 'pinbtn nw wadd', onclick: () => { edit = 'new'; draw(true); } }, '＋ 新增');
+  c.title.after(add);
+  const end = () => { edit = null; draw(true); };
+  const list = h('div', { class: 'tlist' }), note = h('div', { class: 'tnote mut' });
+  c.body.append(list, note);
+  const draw = async (force) => {
+    const my = ++seq, todos = await sd.invoke('store:get', 'todos', []), st = await sd.invoke('todo:state');
+    if (my !== seq) return;
+    const open = todos.filter((t) => !t.done).sort(byAt), done = todos.filter((t) => t.done).sort(byAt);
     c.title.textContent = `待辦　${open.length} 件未完成`;
-    c.body.innerHTML = '';
-    const list = h('div', { class: 'tlist' });
+    note.replaceChildren(...(!st.on ? [h('span', null, '只存在這台電腦'), h('button', { class: 'lnk', onclick: () => askPw() }, '連線存雲端')] : st.state === 'old' ? ['雲端程式還沒更新，先存在這台電腦'] : st.state ? [st.state + '，先存在這台電腦'] : []));
+    if (edit && !force) return; // 正在打字，不要把輸入框重畫掉
+    const hint = '例如：明天 9 點 寄報價';
     const row = (t) => {
-      const box = h('button', { class: 'tbox' + (t.done ? ' on' : ''), 'aria-label': t.done ? '改成未完成' : '完成', html: t.done ? ICON.check : '' });
-      box.addEventListener('click', async () => { const all = await sd.invoke('store:get', 'todos', []); const x = all.find((y) => y.id === t.id); if (x) { x.done = !x.done; x.doneAt = x.done ? Date.now() : null; } await sd.invoke('store:set', 'todos', all); });
-      const del = h('button', { class: 'tdel', 'aria-label': '刪除', html: ICON.x });
-      del.addEventListener('click', async () => { const all = await sd.invoke('store:get', 'todos', []); await sd.invoke('store:set', 'todos', all.filter((y) => y.id !== t.id)); });
+      if (edit === t.id) return editBox((t.at ? fmtDate(t.at, t.hasTime) + ' ' : '') + t.text, hint, (v) => sd.invoke('todo:save', t.id, v), end);
+      const box = h('button', { class: 'tbox' + (t.done ? ' on' : ''), 'aria-label': t.done ? '改成未完成' : '完成', html: t.done ? ICON.check : '', onclick: () => sd.invoke('todo:save', t.id, null, !t.done) });
       return h('div', { class: 'trow' + (t.done ? ' done' : '') }, box,
-        h('span', { class: 'twhen nw' }, t.at ? fmtDate(t.at, t.hasTime) : ''),
-        h('span', { class: 'ttext' }, t.text), del);
+        h('div', { class: 'tmain' }, t.at && h('span', { class: 'twhen nw' }, fmtDate(t.at, t.hasTime)), h('span', { class: 'ttext', title: t.text }, t.text)),
+        icoBtn('tmod on', '修改', EDIT, () => { edit = t.id; draw(true); }), icoBtn('trm on', '刪除', ICON.x, () => sd.invoke('todo:del', t.id)));
     };
-    if (mode === 'full') list.append(h('div', { class: 'tsec' }, '未完成'));
-    open.forEach((t) => list.append(row(t)));
-    if (!open.length) list.append(h('div', { class: 'mut tempty' }, '沒有未完成的待辦'));
-    if (mode === 'full' && done.length) { list.append(h('div', { class: 'tsec' }, '已完成')); done.forEach((t) => list.append(row(t))); }
-    const inp = h('input', { class: 'field tin', placeholder: '直接打字，例如：明天 9 點 寄報價', 'aria-label': '新增待辦' });
-    inp.addEventListener('keydown', async (e) => {
-      if (e.key !== 'Enter' || !inp.value.trim()) return;
-      const p = await sd.invoke('todo:parse', inp.value);
-      const all = await sd.invoke('store:get', 'todos', []);
-      all.push({ id: Date.now().toString(36), text: p.text, at: p.at, hasTime: p.hasTime, done: false });
-      inp.value = '';
-      await sd.invoke('store:set', 'todos', all);
-    });
-    c.body.append(list, h('div', { class: 'tadd' }, inp));
+    const top = list.scrollTop;
+    list.replaceChildren(...[
+      edit === 'new' && editBox('', hint, (v) => sd.invoke('todo:save', null, v), end),
+      mode === 'full' && h('div', { class: 'tsec' }, '未完成'), ...open.map(row),
+      !open.length && edit !== 'new' && h('div', { class: 'mut tempty' }, '沒有未完成的待辦'),
+      ...(mode === 'full' && done.length ? [h('div', { class: 'tsec' }, '已完成'), ...done.map(row)] : [])].filter(Boolean));
+    list.scrollTop = edit === 'new' ? 0 : top;
   };
   sd.on('store:changed', (k) => { if (k === 'todos') draw(); });
+  sd.on('web:changed', () => draw());
+  growable(c, 'todo', mode);
   draw();
 }
 function byAt(a, b) { return (a.at == null) - (b.at == null) || (a.at || 0) - (b.at || 0); }
@@ -77,18 +164,52 @@ const WICON = (code, size) => {
   else inner = cloud + rain;
   return `<svg width="${size}" height="${size}" viewBox="0 0 40 40" aria-hidden="true">${inner}</svg>`;
 };
+// 澎湖六個鄉市
+const TOWNS = [['馬公', '馬公市', 23.5711, 119.5793], ['湖西', '湖西鄉', 23.5833, 119.6594], ['白沙', '白沙鄉', 23.6667, 119.5975], ['西嶼', '西嶼鄉', 23.6014, 119.5125], ['望安', '望安鄉', 23.3717, 119.5017], ['七美', '七美鄉', 23.2067, 119.4281]];
+// 氣象署特報的圖示；顏色在 widgets.css 的 .wr-*
+const wsvg = (x) => `<svg viewBox="0 0 32 32" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${x}</svg>`;
+const drop = (n) => Array.from({ length: n }, (_, i) => `<path d="M${7 + i * (18 / (n - 1))} 21l-2.5 7"/>`).join('');
+const WCLOUD = '<path d="M9 17.5h14a5 5 0 0 0 .4-10 7.2 7.2 0 0 0-13.6 1A4.6 4.6 0 0 0 9 17.5z" fill="#fff"/>';
+const WARN = {
+  cold: wsvg('<path d="M12 5 6 8 2.5 20l4 1.5L8.5 16v12h15V16l2 5.5 4-1.5L26 8l-6-3a4 4 0 0 1-8 0z" fill="#fff"/><path d="M16 9v19M8.5 14.5H16M16 14.5h7.5M8.5 20H16M16 20h7.5"/>'), // 羽絨衣
+  rain: wsvg(WCLOUD + drop(3)), rain2: wsvg(WCLOUD + drop(5)),
+  wind: wsvg('<path d="M3 12h16a4 4 0 1 0-4-4M3 17h23a4 4 0 1 1-4 4M3 22h11a3 3 0 1 1-3 3"/>'),
+  typhoon: wsvg('<circle cx="16" cy="16" r="4" fill="#fff"/><path d="M16 7a9 9 0 0 1 9 9c0 6-5 11-12 12 3-1.5 4-3 4-3a9 9 0 0 1-10-9c0-6 5-11 12-12-3 1.5-3 3-3 3z"/>')
+};
 async function renderWeather(c, mode) {
+  let w = null, pick = null; // pick：月曆點的那一天（2027/01/02），沒點就是現在
+  let warns = [];
+  const sel = h('select', { class: 'wsel', title: '選鄉市', 'aria-label': '選鄉市' });
+  c.title.after(sel);
+  sel.addEventListener('change', () => { const t = TOWNS.find((x) => x[0] === sel.value); if (t) sd.invoke('store:set', 'weatherLoc', { name: t[0], lat: t[2], lon: t[3] }); });
+  const fillTowns = () => {
+    const now = TOWNS.find((t) => String(w.city || '').includes(t[0]));
+    sel.replaceChildren(...(now ? [] : [h('option', { value: '' }, w.city || '－')]), ...TOWNS.map((t) => h('option', { value: t[0] }, t[1])));
+    sel.value = now ? now[0] : '';
+  };
   const draw = async (force) => {
-    const w = await sd.invoke('weather:get', force);
-    c.title.textContent = '天氣・' + (w.city || '');
+    w = await sd.invoke('weather:get', force); show();
+    const l = await sd.invoke('weather:warn');
+    if (JSON.stringify(l) !== JSON.stringify(warns)) { warns = l; show(); }
+  };
+  const show = () => {
+    if (!w) return;
+    const tall = c.body.offsetHeight - [...c.body.querySelectorAll('.wwarn')].reduce((n, x) => n + x.offsetHeight + 8, 0);
+    c.title.textContent = '天氣';
+    fillTowns();
     c.body.innerHTML = '';
+    // 氣象署對澎湖發布的特報；沒有就不顯示
+    for (const x of warns) c.body.append(h('div', { class: 'wwarn wr-' + x.kind, title: x.text }, h('span', { class: 'wi', html: WARN[x.kind] }), h('span', { class: 'wn' }, x.name, x.level && h('span', { class: 'small nw' }, '　' + x.level + '燈號')), x.until && h('span', { class: 'small nw' }, '到 ' + x.until)));
     if (w.error) { c.body.append(h('div', { class: 'mut wpad' }, w.error)); }
     else {
-      const now = h('div', { class: 'wnow' }, h('span', { html: WICON(w.code, mode === 'full' ? 60 : 46) }),
-        h('div', null, h('div', { class: 'wtemp nw' }, w.temp + '°'), h('div', { class: 'mut nw wdesc' }, `${w.text}　${w.wind}　體感 ${w.feel}°`)));
+      const at = pick ? w.days.findIndex((d) => d.key === pick) : 0, p = w.days[at], isNow = !pick || pick === w.today;
+      const top = (code, big, desc) => h('div', { class: 'wnow' }, h('span', { html: WICON(code, mode === 'full' ? 60 : 46) }), h('div', null, h('div', { class: 'wtemp nw' }, big), h('div', { class: 'mut nw wdesc' }, desc)));
+      const now = !p && pick ? h('div', { class: 'mut wpad wnone', style: `min-height:${Math.max(0, tall - 24)}px` }, `${pick.slice(5)} 尚無資料`)
+        : isNow ? top(w.code, w.temp + '°', `${w.text}　${w.wind}　體感 ${w.feel}°`) : top(p.code, `${p.min}–${p.max}°`, `${p.date}　${p.text}　${p.wind}`);
       const days = h('div', { class: 'wdays' });
-      for (const d of w.days.slice(0, mode === 'full' ? 5 : 3)) {
-        days.append(h('div', { class: 'wday' }, h('span', { class: 'mut nw' }, `${d.date} ${d.week}`), h('span', { html: WICON(d.code, 26) }),
+      const from = pick ? at : w.days.findIndex((d) => d.key > w.today); // 點了日期就從那一天開始，沒點就從明天開始
+      for (const d of from < 0 ? [] : w.days.slice(from, from + (mode === 'full' ? 5 : 3))) {
+        days.append(h('div', { class: 'wday' }, h('span', { class: 'mut nw' }, d.date), h('span', { html: WICON(d.code, 26) }),
           h('span', { class: 'nw' }, `${d.min}–${d.max}°`), h('span', { class: 'mut nw small' }, `降雨 ${d.rain == null ? '－' : d.rain + '%'}`)));
       }
       c.body.append(now, days);
@@ -115,6 +236,7 @@ async function renderWeather(c, mode) {
       c.body.append(box);
     }
   };
+  addEventListener('cal:pick', (e) => { pick = e.detail; show(); });
   sd.on('store:changed', (k) => { if (k === 'weatherLoc') draw(true); });
   setInterval(() => draw(false), 30 * 60000);
   draw(false);
@@ -184,14 +306,64 @@ async function renderMusic(c, mode) {
 }
 
 // ───── 隨記 ─────
-async function renderMemo(c) {
-  const ta = h('textarea', { class: 'memo', 'aria-label': '隨記', placeholder: '隨手記點什麼…' });
-  ta.value = await sd.invoke('store:get', 'memo', '');
-  let t = null, mine = false;
-  ta.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { mine = true; sd.invoke('store:set', 'memo', ta.value); }, 400); });
-  sd.on('store:changed', async (k) => { if (k !== 'memo') return; if (mine) { mine = false; return; } if (document.activeElement !== ta) ta.value = await sd.invoke('store:get', 'memo', ''); });
-  c.body.innerHTML = '';
-  c.body.append(ta);
+async function renderMemo(c, mode) {
+  let edit = null, seq = 0, tip = '', tipT = null;
+  const add = h('button', { class: 'pinbtn nw wadd', onclick: () => { edit = 'new'; draw(true); } }, '＋ 新增');
+  c.title.after(add);
+  const end = () => { edit = null; draw(true); };
+  const list = h('div', { class: 'tlist' }), note = h('div', { class: 'tnote mut' });
+  c.body.append(list, note);
+  const say = (t) => { tip = t; note.textContent = t; clearTimeout(tipT); tipT = setTimeout(() => { note.textContent = ''; }, 8000); };
+  const book = (id) => needPw(async () => told(await sd.invoke('note:book', id)));
+  const told = (r) => {
+    if (r.booked) say('已記帳：' + r.booked.map((v) => `${v['收支']} ${v['項目']} $${Number(v['金額']).toLocaleString()}`).join('、'));
+    else if (r.pw) askPw(r.id ? () => book(r.id) : null);
+  };
+  const draw = async (force) => {
+    const my = ++seq, notes = await sd.invoke('note:list');
+    if (my !== seq) return;
+    c.title.textContent = `隨記　${notes.length} 則`;
+    if (edit && !force) return;
+    const hint = '打什麼都可以；打「午餐 120」會直接記帳';
+    const row = (n) => {
+      if (edit === n.id) return editBox(n.text, hint, async (v) => told(await sd.invoke('note:save', n.id, v)), end);
+      const act = n.saving ? h('span', { class: 'small mut nw' }, '記帳中…')
+        : n.led ? h('button', { class: 'tcl nw', onclick: () => book(n.id) }, '再記一次')
+        : n.cloud ? h('span', { class: 'small mut nw' }, '已在雲端')
+        : h('button', { class: 'tcl nw', onclick: (e) => needPw(async () => { e.target.disabled = true; e.target.textContent = '傳送中…'; const r = await sd.invoke('note:cloud', n.id); say(r.ok ? '已轉到雲端' : r.error); draw(); }) }, '轉雲端');
+      return h('div', { class: 'trow' }, h('div', { class: 'tmain' }, h('span', { class: 'ttext', title: n.text }, n.text), n.err && h('span', { class: 'terr' }, n.err)), act,
+        !n.saving && icoBtn('tmod on', '修改', EDIT, () => { edit = n.id; draw(true); }), !n.saving && icoBtn('trm on', '刪除', ICON.x, () => sd.invoke('note:del', n.id)));
+    };
+    const top = list.scrollTop;
+    list.replaceChildren(...[edit === 'new' && editBox('', hint, async (v) => told(await sd.invoke('note:save', null, v)), end), ...notes.map(row), !notes.length && edit !== 'new' && h('div', { class: 'mut tempty' }, '還沒有隨記')].filter(Boolean));
+    list.scrollTop = edit === 'new' ? 0 : top;
+  };
+  sd.on('store:changed', (k) => { if (k === 'notes') draw(); });
+  growable(c, 'memo', mode);
+  draw();
+}
+
+// ───── 月曆點兩下：新增特殊日期、活動、提醒、支出（欄位照熊寶系統）─────
+const dashed = (k) => k.replace(/\//g, '-');
+const todayKey = () => fmtDate(Date.now(), false);
+async function addMoney(type, key) {
+  const m = await sd.invoke('web:meta'), cats = (t) => { const l = t === '收入' ? m.income : m.expense; return l.length ? l : ['其他']; };
+  const box = askForm('記一筆' + type, [
+    { name: '收支', opts: ['支出', '收入'], value: type, half: true }, { name: '日期', type: 'date', value: dashed(key), need: true, half: true },
+    { name: '金額', label: '金額', type: 'number', need: true, half: true }, { name: '類別', opts: cats(type), half: true },
+    { name: '項目', hint: type === '收入' ? '例如：薪資' : '例如：午餐、電費' }, { name: '付款方式', opts: ['', ...m.payments] }, { name: '備註' }
+  ], (v) => sd.invoke('web:add', 'money', v));
+  box['金額'].focus();
+  box['收支'].addEventListener('change', () => box['類別'].replaceChildren(...cats(box['收支'].value).map((x) => h('option', { value: x }, x))));
+}
+function addDay(key) {
+  const go = {
+    special: () => askForm('⭐ 特殊日期', [{ name: '名稱', need: true, hint: '例如：回診、生日' }, { name: '日期', type: 'date', value: dashed(key), need: true, half: true }, { name: '時間', label: '時間（可不填）', type: 'time', half: true }], (v) => sd.invoke('web:add', 'special', v)),
+    activity: () => askForm('🎈 一般活動', [{ name: '名稱', need: true, hint: '例如：同學聚餐' }, { name: '日期', type: 'date', value: dashed(key), need: true, half: true }, { name: '時間', label: '時間（可不填）', type: 'time', half: true }, { name: '地點' }, { name: '內容', type: 'area' }], (v) => sd.invoke('web:add', 'activity', v)),
+    remind: () => askForm('🔔 重要資訊提醒', [{ name: '標題', need: true, hint: '例如：汽車保險到期' }, { name: '類別', opts: ['一般', '繳費', '證件', '保險', '車輛保養', '稅務', '醫療', '預約', '生日紀念', '機票搶票', '節日', '其他'], half: true }, { name: '提醒日期', label: '日期', type: 'date', value: dashed(key), need: true, half: true }, { name: '時間', type: 'time', value: '09:00', half: true }, { name: '提前提醒天數', label: '提前幾天提醒', type: 'number', value: 3, half: true }, { name: '重複', opts: ['不重複', '每月', '每年'] }, { name: '內容', type: 'area' }, { name: '備註' }], (v) => sd.invoke('web:add', 'remind', v)),
+    expense: () => addMoney('支出', key)
+  };
+  const s = sheet('新增 ' + key, h('div', { class: 'skinds' }, [['special', '⭐ 特殊日期'], ['activity', '🎈 一般活動'], ['remind', '🔔 重要資訊提醒'], ['expense', '💵 支出']].map(([k, t]) => h('button', { class: 'btn', 'data-kind': k, onclick: () => { s.close(); needPw(go[k]); } }, t))));
 }
 
 // ───── 月曆（只有生日和節慶）─────
@@ -200,7 +372,16 @@ async function renderCalendar(c) {
   const arrow = (t, label, n) => h('button', { class: 'cnav', 'aria-label': label, title: label, onclick: () => { const d = new Date(y, m - 1 + n, 1); y = d.getFullYear(); m = d.getMonth() + 1; pick = 0; draw(); } }, t);
   const back = h('button', { class: 'cnav ctoday', onclick: () => { y = now.getFullYear(); m = now.getMonth() + 1; pick = 0; draw(); } }, '今天');
   c.head.append(h('div', { class: 'cnavs' }, arrow('‹', '上個月', -1), back, arrow('›', '下個月', 1)));
+  // 標題第二行：本日支出、本日收入；點了直接記一筆
+  const mon = (t) => { const v = h('span', { class: 'cv' }, '－'); return { v, b: h('button', { class: 'cm nw', title: `點一下記一筆${t}`, 'aria-label': `本日${t}，點一下記一筆`, onclick: () => needPw(() => addMoney(t, todayKey())) }, `本日${t} `, v) }; };
+  const mOut = mon('支出'), mIn = mon('收入');
+  c.head.after(h('div', { class: 'cmoney' }, mOut.b, h('span', { class: 'cbar' }, '│'), mIn.b));
+  const money = async () => { const r = await sd.invoke('web:money'), f = (v) => (v == null ? '－' : '$' + Number(v).toLocaleString()); mOut.v.textContent = f(r.out); mIn.v.textContent = f(r.inc); };
+  sd.on('web:changed', money); money();
+  let told = null, last = { d: 0, t: 0 };
   const draw = async () => {
+    const day = pick ? `${y}/${pad2(m)}/${pad2(pick)}` : null;
+    if (day !== told) { told = day; dispatchEvent(new CustomEvent('cal:pick', { detail: day })); } // 下面的天氣跟著換到那一天
     const my = ++seq, r = await sd.invoke('lunar:month', y, m);
     if (my !== seq) return;
     c.title.textContent = `${y} 年 ${m} 月`;
@@ -209,20 +390,30 @@ async function renderCalendar(c) {
     for (let i = 0; i < r.lead; i++) grid.append(h('div'));
     for (const d of r.cells) {
       const it = d.items[0], today = d.d === now.getDate() && m === now.getMonth() + 1 && y === now.getFullYear();
-      const cell = h('button', { class: 'lcell' + (it ? ' ' + it.kind : '') + (today ? ' today' : '') + (pick === d.d ? ' pick' : ''), title: d.items.map((x) => x.name).join('、') || null },
+      const cell = h('button', { class: 'lcell' + (it ? ' ' + it.kind : '') + (today ? ' today' : '') + (pick === d.d ? ' pick' : ''), title: d.items.map((x) => x.name).join('、') },
         h('span', { class: 'ld' }, String(d.d)), it && h('span', { class: 'll' + (it.name.length > 4 ? ' long' : '') }, it.name));
-      cell.addEventListener('click', () => { pick = pick === d.d ? 0 : d.d; draw(); });
+      cell.addEventListener('click', () => {
+        const t = Date.now(), twice = last.d === d.d && t - last.t < 450; // 點兩下同一天＝新增，判斷同熊寶系統
+        last = twice ? { d: 0, t: 0 } : { d: d.d, t };
+        pick = twice || pick !== d.d ? d.d : 0; draw();
+        if (twice) addDay(`${y}/${pad2(m)}/${pad2(d.d)}`);
+      });
       grid.append(cell);
     }
     const sel = pick && r.cells[pick - 1];
-    const list = sel ? sel.items.map((x) => ({ ...x, t: `${pad2(m)}/${pad2(sel.d)}` })) : r.next.map((x) => ({ ...x, t: x.date, n: x.days ? x.days + ' 天後' : '今天' }));
+    const onDay = (t) => { const a = new Date(t.at); return !t.done && t.at && a.getFullYear() === y && a.getMonth() + 1 === m && a.getDate() === pick; };
+    const todos = sel ? (await sd.invoke('store:get', 'todos', [])).filter(onDay).sort(byAt) : [];
+    if (my !== seq) return;
+    // 點的那天只列生日、節慶、待辦事項；都沒有就整行不顯示
+    const list = sel ? [...sel.items.filter((x) => x.kind === 'bday' || x.kind === 'fest'), ...todos.map((t) => ({ kind: 'todo', name: t.text, n: t.hasTime ? fmtDate(t.at, true).slice(-5) : '待辦' }))].map((x) => ({ ...x, t: `${pad2(m)}/${pad2(sel.d)}` })) : r.next.map((x) => ({ ...x, t: x.date, n: x.days ? x.days + ' 天後' : '今天' }));
     const rows = h('div', { class: 'cnext' }, list.map((x) => h('div', { class: 'crow ' + x.kind }, h('span', { class: 'nw' }, x.t), h('span', { class: 'cn' }, x.name), h('span', { class: 'nw small' }, x.n || ''))));
-    if (!list.length) rows.append(h('div', { class: 'mut small' }, `${pad2(m)}/${pad2(pick)} 沒有生日或節慶`));
-    c.body.replaceChildren(grid, rows);
+    c.body.replaceChildren(grid, ...(list.length ? [rows] : []));
+    c.body.classList.toggle('nolist', !list.length);
   };
   draw();
   sd.on('cal:changed', draw); // 雲端資料有增減
-  setInterval(() => { const d = new Date(); if (d.toDateString() === now.toDateString()) return; now = d; y = d.getFullYear(); m = d.getMonth() + 1; pick = 0; draw(); }, 30000); // 換日
+  sd.on('store:changed', (k) => { if (k === 'todos' && pick) draw(); });
+  setInterval(() => { const d = new Date(); if (d.toDateString() === now.toDateString()) return; now = d; y = d.getFullYear(); m = d.getMonth() + 1; pick = 0; draw(); money(); }, 30000); // 換日
 }
 
 const RENDER_W = { todo: renderTodo, weather: renderWeather, music: renderMusic, memo: renderMemo, lunar: renderCalendar };
