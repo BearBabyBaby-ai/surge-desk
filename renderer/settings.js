@@ -1,0 +1,32 @@
+'use strict';
+const list = document.getElementById('list');
+const act = (label, op, cls, k) => h('button', { class: 'row ' + (cls || ''), onclick: () => sd.invoke('settings:do', op) }, label, k && h('span', { class: 'k' }, k));
+const sw = (label, op, on, arg) => h('button', { class: 'row' + (on ? ' on' : ''), role: 'switch', 'aria-checked': String(!!on), onclick: async () => { await sd.invoke('settings:do', op, arg); draw(); } }, label, h('span', { class: 'sw' }));
+// 連結熊寶WebOS：貼一次試算表連結，只存在這台電腦
+let linking = false;
+function linkRow(s) {
+  if (s.linked) return [h('div', { class: 'row still' }, '已連結熊寶WebOS', h('button', { class: 'btn sm k', onclick: async () => { await sd.invoke('settings:do', 'unlink'); draw(); } }, '取消連結'))];
+  if (!linking) return [h('button', { class: 'row', onclick: () => { linking = true; draw(); } }, '連結熊寶WebOS', h('span', { class: 'k' }, '顯示生日'))];
+  const inp = h('input', { class: 'field', placeholder: '貼上連結', 'aria-label': '熊寶WebOS 資料連結' }), msg = h('div', { class: 'sec' }, '貼上後按連結，只存在這台電腦');
+  const go = async () => { msg.textContent = '連結中…'; const r = await sd.invoke('settings:do', 'link', inp.value); if (r.ok) { linking = false; draw(); } else msg.textContent = r.error; };
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  setTimeout(() => inp.focus(), 0);
+  return [h('div', { class: 'row still' }, inp, h('button', { class: 'btn sm', onclick: go }, '連結')), msg];
+}
+async function draw() {
+  const s = await sd.invoke('settings:get');
+  list.replaceChildren(
+    act('＋ 新增框框', 'addFence', 'pri'),
+    act('一鍵收納', 'tidy'), act('重新排列框框', 'rearrange'),
+    act(s.collecting ? '停止收進桌面散檔' : '收進桌面散檔', 'collect'),
+    h('div', { class: 'sec' }, '桌面右側顯示'),
+    ...[['lunar', '月曆'], ['weather', '天氣'], ['todo', '待辦'], ['memo', '隨記']].map(([k, n]) => sw(n, 'pin', s.pins.includes(k), k)),
+    h('div', { class: 'sec' }, '月曆資料'),
+    ...linkRow(s),
+    h('div', { class: 'sec' }, '其他'),
+    sw('顯示桌面原本圖示', 'icons', !s.iconsHide), sw('開機自動啟動', 'autostart', s.autostart),
+    act('結束 Surge 桌面', 'quit'));
+}
+sd.on('popup:shown', draw);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') sd.invoke('popup:hide'); });
+draw();

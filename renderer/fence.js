@@ -10,7 +10,11 @@ async function load() {
   const items = inf && await sd.invoke('fence:items', id);
   if (my !== seq || !inf) return; // 讀取途中又有變動，只畫最新的
   info = inf;
-  $('fence').className = 'fence card cat-' + info.color;
+  $('fence').className = 'fence card cat-' + info.color + (info.min ? ' mini' : '');
+  const mm = $('mm');
+  mm.innerHTML = info.min ? ICON.max : ICON.min;
+  mm.title = info.min ? '放大（回到原本的位置和大小）' : '縮小';
+  mm.setAttribute('aria-label', info.min ? '放大' : '縮小');
   $('ficon').innerHTML = ICON.folder;
   $('name').textContent = info.name;
   $('path').classList.toggle('hide', !!info.cat);
@@ -20,7 +24,7 @@ async function load() {
   head.querySelectorAll('.btn').forEach((b) => b.remove());
   if (info.collect) {
     const b = h('button', { class: 'btn', id: 'collect', onclick: () => sd.invoke(running ? 'collect:stop' : 'collect:start', id) });
-    head.append(b);
+    mm.before(b);
     setRunning(info.collecting);
   }
   const body = $('body');
@@ -40,6 +44,8 @@ async function load() {
   if (info.cat) requestAnimationFrame(() => { if (my === seq) sd.invoke('fence:shown', id, info.rev, body.querySelectorAll('.tile').length); });
 }
 
+$('mm').addEventListener('click', () => sd.invoke('fence:min', id, !info.min));
+dragWindow($('head'), (x, y) => sd.invoke('fence:drag', id, x, y), (x, y) => sd.invoke('fence:drop', id, x, y));
 $('head').addEventListener('contextmenu', (e) => { e.preventDefault(); sd.invoke('fence:menu', id); });
 sd.on('fence:changed', load);
 sd.on('fence:rename', () => {

@@ -1,13 +1,14 @@
 // Surge 桌面：桌面收納格子、Alt+D 全磁碟搜尋、Alt+V 剪貼簿、桌面小工具
 'use strict';
-const { app, BrowserWindow, ipcMain, screen, globalShortcut, Tray, Menu, shell, clipboard, nativeImage, dialog, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, globalShortcut, Tray, Menu, shell, clipboard, nativeImage, dialog, safeStorage, net, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
 const { Worker } = require('worker_threads');
 const Store = require('./lib/store');
 const win32 = require('./lib/win32');
-const lunar = require('./lib/lunar');
+const calendar = require('./lib/calendar');
+const tools = require('./lib/tools');
 const weather = require('./lib/weather');
 const todoparse = require('./lib/todoparse');
 const id3 = require('./lib/id3');
@@ -34,7 +35,7 @@ const page = (file) => path.join(U.dir(), file); // 畫面檔位置：有線上�
 const PRELOAD = path.join(__dirname, 'preload.js');
 let store;
 const fenceWins = new Map();
-let capsuleWin = null, sideWin = null, panelWin = null, searchWin = null, clipWin = null, playerWin = null, tray = null;
+let capsuleWin = null, sideWin = null, panelWin = null, searchWin = null, clipWin = null, playerWin = null, musicWin = null, settingsWin = null, tray = null;
 let quitting = false;
 
 const WIDGETS = ['todo', 'weather', 'music', 'memo', 'lunar'];
@@ -99,6 +100,7 @@ function fenceArea() {
   return parts.reduce((x, y) => (Math.min(y.width, y.height) > 0 && y.width * y.height > x.width * x.height ? y : x));
 }
 const MIN_FENCE = { w: 160, h: 120 }; // 自動排列時最小縮到這樣
+const MINI = { w: 220, h: 58 }; // 縮小後的大小
 const MIN_DRAG = { w: 220, h: 160 }; // 手動縮放的最小尺寸
 const areaOf = (b) => screen.getDisplayMatching(b).workArea; // 格子所在的那個螢幕
 function setR(f, b) {
@@ -106,8 +108,9 @@ function setR(f, b) {
   f.r = { x: (b.x - a.x) / a.width, y: (b.y - a.y) / a.height, w: b.width / a.width, h: b.height / a.height };
 }
 
-function arrange(fences) {
-  const c = cells(fences);
+// 重新排列只動沒縮小的；縮小的留在原處
+function arrange(all) {
+  const fences = all.filter((f) => !f.min), c = cells(fences, all.length - fences.length);
   fences.forEach((f, i) => setR(f, c[i]));
 }
 // 分類格子依項目多寡決定高度；寬高都照目前螢幕算
@@ -116,8 +119,9 @@ function needH(f, w) {
   const cols = Math.max(1, Math.floor((w - 31) / 82)); // 對應 fence.html 的圖示大小與間距
   return 82 + Math.max(1, Math.ceil(itemsOf(f.cat).length / cols)) * 92;
 }
-function cells(fences) {
-  const fit = () => { const a = fenceArea(); return layout.pack(fences.map((f) => (w) => needH(f, w)), a, 207, 400, MIN_FENCE.h, 10) || layout.grid(fences.length, a, fenceSize(), MIN_FENCE, 16); };
+// minis：縮小的有幾個，下方留位置給它們
+function cells(fences, minis = 0) {
+  const fit = () => { const a = fenceArea(); if (minis) a.height -= Math.ceil(minis / Math.max(1, Math.floor((a.width + 8) / (MINI.w + 8)))) * (MINI.h + 8); return layout.pack(fences.map((f) => (w) => needH(f, w)), a, 207, 400, MIN_FENCE.h, 10) || layout.grid(fences.length, a, fenceSize(), MIN_FENCE, 16); };
   let c = fit();
   if (!c && store.get('capR')) { store.set('capR', null); placeCapsule(); c = fit(); } // 膠囊條擋到格子排不下，就讓它回上方中間
   return c;
@@ -138,15 +142,22 @@ function bars() {
 }
 
 // 依序決定每個格子的位置，重疊的移到最近的空位；有格子放不下就全部排成格狀
-function resolved(fences) {
-  const done = bars(), m = new Map();
+function resolved(all) {
+  const fences = all.filter((f) => !f.min), minis = all.filter((f) => f.min);
+  let done = bars(), m = new Map();
   for (const f of fences) {
     const b = boundsOf(f);
     const p = layout.nearestFree(b, done, areaOf(b));
     if (!p) {
-      const c = cells(fences);
-      return new Map(fences.map((x, i) => [x.id, c[i]]));
+      const c = cells(fences, minis.length);
+      m = new Map(fences.map((x, i) => [x.id, c[i]]));
+      done = [...bars(), ...c];
+      break;
     }
+    done.push(p); m.set(f.id, p);
+  }
+  for (const f of minis) {
+    const b = boundsOf(f), p = layout.nearestFree(b, done, areaOf(b)) || b;
     done.push(p); m.set(f.id, p);
   }
   return m;
@@ -165,6 +176,10 @@ function placeNew(f, placed) {
 
 function boundsOf(f) {
   const a = wa();
+  if (f.min) {
+    const b = { x: Math.round(a.x + f.m.x * a.width), y: Math.round(a.y + f.m.y * a.height), width: MINI.w, height: MINI.h }, s = areaOf(b);
+    return { ...b, x: clamp(b.x, s.x, s.x + s.width - b.width), y: clamp(b.y, s.y, s.y + s.height - b.height) };
+  }
   const r = f.r || { x: 0.02, y: 0.1, w: 0.19, h: 0.4 };
   const b = { x: Math.round(a.x + r.x * a.width), y: Math.round(a.y + r.y * a.height), width: Math.round(r.w * a.width), height: Math.round(r.h * a.height) };
   const s = areaOf(b), width = Math.min(b.width, s.width), height = Math.min(b.height, s.height);
@@ -175,8 +190,48 @@ function saveBounds(id, b) {
   const fences = store.get('fences', []);
   const f = fences.find((x) => x.id === id);
   if (!f) return;
-  setR(f, b);
+  if (f.min) setM(f, b); else setR(f, b); // 縮小時只記縮小的位置，原本的位置和大小不動
   store.set('fences', fences);
+}
+function setM(f, b) { const a = wa(); f.m = { x: (b.x - a.x) / a.width, y: (b.y - a.y) / a.height }; }
+
+// 縮小：只剩標題，可拖到任何空位。放大：回到原本的位置和大小，被佔住的話由別的框框讓開
+function minFence(id, on) {
+  const fences = store.get('fences', []), f = fences.find((x) => x.id === id), cur = spot.get(id);
+  if (!f || !cur || !!f.min === !!on) return;
+  if (on) {
+    setR(f, cur); setM(f, cur); f.min = true;
+    putFence(id, boundsOf(f));
+  } else {
+    f.min = false;
+    const want = boundsOf(f), home = layout.nearestFree(want, bars(), areaOf(want)) || want;
+    const rest = fences.filter((x) => x !== f && spot.has(x.id)), done = [...bars(), home];
+    const hit = rest.filter((x) => layout.overlap(spot.get(x.id), home));
+    for (const x of rest) if (!hit.includes(x)) done.push(spot.get(x.id));
+    for (const x of hit.sort((p, q) => !!p.min - !!q.min)) {
+      const b = spot.get(x.id);
+      let p = null;
+      for (const k of x.min ? [1] : [1, 0.85, 0.7, 0]) {
+        p = p || layout.nearestFree({ ...b, width: Math.round(Math.max(Math.min(b.width, MIN_FENCE.w), b.width * k)), height: Math.round(Math.max(Math.min(b.height, MIN_FENCE.h), b.height * k)) }, done, areaOf(b));
+      }
+      if (!p) { // 真的沒有空位：這一格先縮小，它原本的位置一樣記著
+        if (!x.min) { setR(x, b); x.min = true; setM(x, b); }
+        const s = boundsOf(x);
+        p = layout.nearestFree(s, done, areaOf(s)) || s;
+        setM(x, p);
+      } else if (x.min) setM(x, p); else setR(x, p);
+      done.push(p); putFence(x.id, p);
+    }
+    setR(f, home); putFence(id, home);
+  }
+  store.set('fences', fences);
+  for (const w of fenceWins.values()) if (!w.isDestroyed()) w.webContents.send('fence:changed');
+}
+function dragFence(id, ox, oy) {
+  const w = fenceWins.get(id), s = spot.get(id);
+  if (!w || w.isDestroyed() || !s) return;
+  const c = screen.getCursorScreenPoint();
+  w.setBounds({ x: Math.round(c.x - ox), y: Math.round(c.y - oy), width: s.width, height: s.height });
 }
 
 // 格子目前確定的位置（沒有重疊的）
@@ -226,12 +281,10 @@ function createFence(f, b) {
   const win = baseWin({ ...b });
   win.loadFile(page('fence.html'), { query: { id: f.id } });
   win.once('ready-to-show', () => { win.showInactive(); win32.pinToDesktop(win); });
-  let mt = null;
-  win.on('moved', () => { clearTimeout(mt); mt = setTimeout(() => settle(f.id), 200); });
   win.on('system-context-menu', (e) => { e.preventDefault(); fenceMenu(win, f.id); });
   win.on('close', (e) => { if (f.cat && !quitting && !dropping.has(f.id)) e.preventDefault(); }); // 桌面圖示在裡面，不讓 Alt+F4 關掉
   win.webContents.on('render-process-gone', () => { shown.delete(f.id); showIcons(); if (!quitting) setTimeout(() => { if (!win.isDestroyed()) win.reload(); }, 1000); });
-  win.on('closed', () => { shown.delete(f.id); dropping.delete(f.id); clearTimeout(mt); if (fenceWins.get(f.id) !== win) return; fenceWins.delete(f.id); spot.delete(f.id); unwatchFence(f.id); });
+  win.on('closed', () => { shown.delete(f.id); dropping.delete(f.id); if (fenceWins.get(f.id) !== win) return; fenceWins.delete(f.id); spot.delete(f.id); unwatchFence(f.id); });
   fenceWins.set(f.id, win);
   watchFence(f);
 }
@@ -272,6 +325,7 @@ function fenceMenu(win, id) {
   if (!f) return;
   const upd = (fn) => { fn(f); store.set('fences', fences); win.webContents.send('fence:changed'); };
   Menu.buildFromTemplate([
+    { label: f.min ? '放大' : '縮小', click: () => minFence(id, !f.min) },
     { label: '重新命名', click: () => win.webContents.send('fence:rename') },
     { label: '顏色', submenu: COLORS.map((c) => ({ label: COLOR_NAME[c], type: 'radio', checked: f.color === c, click: () => upd((x) => { x.color = c; remember(x); }) })) },
     { label: f.cat ? '開啟桌面資料夾' : '開啟對應資料夾', click: () => shell.openPath(f.cat ? app.getPath('desktop') : f.folder) },
@@ -301,6 +355,7 @@ async function addFence() {
 function addAndPlace(fences, added) {
   const placed = [...resolved(fences).values(), ...bars()];
   const ok = (fences.length || added.every((f) => f.r)) && added.every((f) => {
+    if (f.min) return true; // 位置由 resolved 決定
     const b = f.r && boundsOf(f), p = b && layout.nearestFree(b, placed, areaOf(b)); // 以前擺過的位置優先
     if (!p) return placeNew(f, placed);
     setR(f, p); placed.push(p);
@@ -362,7 +417,7 @@ async function readDesk() {
 function remember(f) {
   if (!f.cat) return;
   const m = store.get('catMemo', {});
-  m[f.cat] = { name: f.name, color: f.color, r: f.r };
+  m[f.cat] = { name: f.name, color: f.color, r: f.r, min: f.min, m: f.m };
   store.set('catMemo', m);
 }
 // 依桌面現況增減分類格子：新類型自動多一格，空的收掉（名稱、顏色、位置會記住）
@@ -509,7 +564,7 @@ async function runCollect(id) {
 
 // ───── 膠囊條、常駐小工具、小工具面板 ─────
 function pins() { return store.get('pins', ['todo', 'weather', 'music', 'memo', 'lunar']); }
-function sideWidth() { return pins().length ? Math.round(clamp(wa().width * 0.22, 300, 420)) : 0; }
+function sideWidth() { return pins().some((k) => k !== 'music') ? Math.round(clamp(wa().width * 0.22, 300, 420)) : 0; }
 
 // 膠囊條：預設在上方中間，可自由拖曳，位置記在 capR（中心點佔螢幕的比例）
 let capSpot = null, capW = 640;
@@ -588,7 +643,7 @@ function popup(getter, setter, file, size) {
   if (!w || w.isDestroyed()) {
     w = baseWin({ ...size(), alwaysOnTop: true });
     w.loadFile(page(file));
-    w.on('blur', () => { if (!w.isDestroyed() && !w.webContents.isDevToolsOpened()) w.hide(); });
+    w.on('blur', () => { if (!w.isDestroyed() && !w.webContents.isDevToolsOpened()) { w.hide(); w.blurAt = Date.now(); } });
     w.on('close', (e) => { if (!quitting) { e.preventDefault(); w.hide(); } });
     setter(w);
     w.once('ready-to-show', () => { w.show(); w.focus(); w.webContents.send('popup:shown'); });
@@ -600,7 +655,18 @@ function popup(getter, setter, file, size) {
   return w;
 }
 
+// 從功能列叫出的視窗：放在功能列下面，下面放不下就放上面
+function underCapsule(width, height) {
+  const c = capSpot || { ...wa(), height: 0 }, s = areaOf(c), down = s.y + s.height - (c.y + c.height), up = c.y - s.y;
+  const h = Math.min(height, Math.max(down, up) - 8);
+  return { x: Math.round(clamp(c.x + (c.width - width) / 2, s.x, s.x + s.width - width)), y: down >= h + 4 ? c.y + c.height : c.y - h, width, height: h };
+}
+const justHid = (w) => w && !w.isDestroyed() && Date.now() - (w.blurAt || 0) < 400; // 按同一個按鈕關掉，不要又打開
+function toggleMusic() { if (!justHid(musicWin)) popup(() => musicWin, (x) => { musicWin = x; }, 'music.html', () => underCapsule(380, 560)); }
+function toggleSettings() { if (!justHid(settingsWin)) popup(() => settingsWin, (x) => { settingsWin = x; }, 'settings.html', () => underCapsule(320, 620)); }
+
 function togglePanel(focus) {
+  if (justHid(panelWin)) return;
   const w = popup(() => panelWin, (x) => { panelWin = x; }, 'panel.html', () => centerBounds(0.86, 0.86, 1320, 900, 720, 560));
   if (w && focus) setTimeout(() => w.webContents.send('panel:focus', focus), 150);
 }
@@ -706,6 +772,32 @@ function setClipboard(entry, mode) {
 }
 
 // ───── 音樂 ─────
+// 月曆的生日、節慶：連結加密存在這台電腦，讀到的資料只放記憶體；每 5 分鐘重讀，雲端增減就跟著變
+let cloud = [], calTimer = null, calSeq = 0;
+const netText = async (url) => { const r = await net.fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error('讀不到資料，請確認連結與網路'); return r.text(); };
+function calLinks() { try { return JSON.parse(safeStorage.decryptString(Buffer.from(store.get('calLink', ''), 'base64'))); } catch (e) { return []; } }
+function setCloud(v) { if (JSON.stringify(v) !== JSON.stringify(cloud)) { cloud = v; broadcast('cal:changed'); } }
+async function readCloud() {
+  clearTimeout(calTimer);
+  const list = calLinks(), my = ++calSeq;
+  if (!list.length) return;
+  let wait = 5 * 60000;
+  try { const v = await calendar.read(list, netText); if (my === calSeq) setCloud(v); } catch (e) { wait = 60000; } // 讀不到先留著原本的，一分鐘後再試
+  if (my === calSeq) calTimer = setTimeout(readCloud, wait);
+}
+async function linkCloud(text) {
+  const list = calendar.links(text);
+  if (!list.length) return { error: '請貼上試算表連結' };
+  if (!safeStorage.isEncryptionAvailable()) return { error: '這台電腦無法加密保存，沒有連結' };
+  try {
+    const v = await calendar.read(list, netText);
+    store.set('calLink', safeStorage.encryptString(JSON.stringify(list)).toString('base64'));
+    setCloud(v); readCloud();
+    return { ok: true };
+  } catch (e) { return { error: /[一-鿿]/.test(e.message) ? e.message : '讀不到資料，請確認連結與網路' }; }
+}
+function unlinkCloud() { calSeq++; clearTimeout(calTimer); store.set('calLink', ''); setCloud([]); }
+
 let tracks = [];
 let musicState = { i: -1, playing: false, cur: 0, dur: 0 };
 const AUDIO = new Set(['.mp3', '.m4a', '.aac', '.flac', '.wav', '.ogg', '.opus', '.wma']);
@@ -723,7 +815,9 @@ function scanMusic() {
   };
   walk(root, 0);
   out.sort((a, b) => a.localeCompare(b, 'zh-Hant'));
-  tracks = out.map((file) => {
+  const skip = new Set(store.get('musicSkip', []));
+  const list = [...new Set([...out, ...store.get('musicFiles', []).filter((f) => fs.existsSync(f))])].filter((f) => !skip.has(f)); // 資料夾的歌＋另外開啟的檔案－移出歌單的
+  tracks = list.map((file) => {
     const t = path.extname(file).toLowerCase() === '.mp3' ? id3.read(file) : {};
     return { file, title: t.title || path.basename(file, path.extname(file)), artist: t.artist || '', lyricist: t.lyricist || '' };
   });
@@ -789,7 +883,7 @@ function buildTray() {
     { label: '小工具（F7）', click: () => togglePanel() },
     { type: 'separator' },
     { label: '一鍵收納（桌面同類型放同一格）', click: tidy },
-    { label: '新增收納格子…', click: addFence },
+    { label: '新增框框…', click: addFence },
     { label: '顯示桌面原本圖示', type: 'checkbox', checked: !store.get('iconsHide', true), click: (m) => toggleIcons(!m.checked) },
     collecting ? { label: '停止收進桌面散檔', click: stopCollect } : { label: '收進桌面散檔', click: () => startCollect() },
     { label: '重新排列格子', click: rearrange },
@@ -851,6 +945,9 @@ handle('fence:resize', (e, id, b) => {
   putFence(id, nb);
   saveBounds(id, nb);
 });
+handle('fence:min', (e, id, on) => minFence(id, on));
+handle('fence:drag', (e, id, ox, oy) => dragFence(id, ox, oy));
+handle('fence:drop', (e, id, ox, oy) => { dragFence(id, ox, oy); settle(id); });
 handle('fence:bounds', (e) => BrowserWindow.fromWebContents(e.sender).getBounds());
 handle('collect:start', (e, id) => startCollect(id));
 handle('collect:stop', stopCollect);
@@ -858,8 +955,7 @@ handle('collect:stop', stopCollect);
 handle('store:get', (e, key, def) => store.get(key, def));
 handle('store:set', (e, key, val) => { store.set(key, val); broadcast('store:changed', key); if (key === 'pins') { placeSide(); layoutFences(); } return true; });
 handle('todo:parse', (e, text) => todoparse.parse(text));
-handle('lunar:today', () => lunar.today());
-handle('lunar:month', (e, y, m) => lunar.month(y, m));
+handle('lunar:month', (e, y, m) => ({ ...calendar.month(y, m, cloud), next: calendar.next(cloud) }));
 let weatherCache = null;
 handle('weather:get', async (e, force) => {
   const loc = store.get('weatherLoc', { name: '馬公', lat: 23.5711, lon: 119.5793 });
@@ -897,10 +993,48 @@ handle('music:list', () => ({ folder: store.get('musicFolder', app.getPath('musi
 handle('music:folder', async () => {
   const r = await dialog.showOpenDialog({ properties: ['openDirectory'], defaultPath: store.get('musicFolder', app.getPath('music')) });
   if (r.canceled || !r.filePaths[0]) return null;
-  store.set('musicFolder', r.filePaths[0]);
+  store.set('musicFolder', r.filePaths[0]); store.set('musicFiles', []); store.set('musicSkip', []);
   const res = scanMusic();
   broadcast('music:tracks');
   return res;
+});
+handle('music:toggle', toggleMusic);
+handle('music:open', async () => {
+  const r = await dialog.showOpenDialog({ title: '選擇歌曲', properties: ['openFile', 'multiSelections'], defaultPath: store.get('musicFolder', app.getPath('music')), filters: [{ name: '音樂', extensions: [...AUDIO].map((x) => x.slice(1)) }] });
+  if (r.canceled || !r.filePaths.length) return;
+  const add = r.filePaths;
+  store.set('musicSkip', store.get('musicSkip', []).filter((f) => !add.includes(f)));
+  store.set('musicFiles', [...new Set([...store.get('musicFiles', []), ...add])]);
+  scanMusic(); broadcast('music:tracks');
+  if (playerWin && !playerWin.isDestroyed()) playerWin.webContents.send('player:cmd', { op: 'play', file: add[0] });
+});
+handle('music:remove', (e, file) => {
+  store.set('musicFiles', store.get('musicFiles', []).filter((f) => f !== file));
+  store.set('musicSkip', [...new Set([...store.get('musicSkip', []), file])]);
+  scanMusic(); broadcast('music:tracks');
+});
+handle('settings:toggle', toggleSettings);
+handle('tools:get', () => tools.get());
+handle('tools:set', (e, k, v) => tools.set(k, v));
+handle('tools:run', async (e, k) => {
+  const w = BrowserWindow.fromWebContents(e.sender), stay = ['mute', 'wifi', 'bluetooth'].includes(k);
+  if (!stay && w) w.hide();
+  if (k === 'search') return toggleSearch();
+  if (k === 'clip') return toggleClip();
+  await tools.run(k);
+  return stay;
+});
+handle('settings:get', () => ({ pins: pins(), iconsHide: store.get('iconsHide', true), autostart: store.get('autostart', true), collecting, linked: calLinks().length > 0 }));
+handle('settings:do', async (e, op, arg) => {
+  const hide = () => { if (settingsWin && !settingsWin.isDestroyed()) settingsWin.hide(); };
+  if (op === 'pin') { const p = pins(); store.set('pins', p.includes(arg) ? p.filter((k) => k !== arg) : [...p, arg]); broadcast('store:changed', 'pins'); placeSide(); layoutFences(); return; }
+  if (op === 'link') return linkCloud(arg);
+  if (op === 'unlink') return unlinkCloud();
+  if (op === 'icons') return toggleIcons(!store.get('iconsHide', true));
+  if (op === 'autostart') { store.set('autostart', !store.get('autostart', true)); applyAutostart(); refreshTray(); return; }
+  hide();
+  const run = { addFence, tidy, rearrange, collect: () => (collecting ? stopCollect() : void startCollect()), quit: () => app.quit() }[op];
+  if (run) return run();
 });
 handle('music:cmd', (e, cmd) => { if (playerWin && !playerWin.isDestroyed()) playerWin.webContents.send('player:cmd', cmd); });
 handle('music:state', () => ({ ...musicState, track: tracks[musicState.i] || null }));
@@ -925,6 +1059,11 @@ app.whenReady().then(() => {
   });
   capsuleWin.on('session-end', () => { if (store.get('iconsHiddenByUs') && desktop.showNow(1500)) { store.set('iconsHiddenByUs', false); store.flush(); } });
   createPlayer();
+  tools.init({ shell, downloads: app.getPath('downloads'), icon: async (f) => { try { return (await app.getFileIcon(f, { size: 'large' })).toDataURL(); } catch (e) { return ''; } },
+    confirm: async (t) => (await dialog.showMessageBox({ type: 'question', title: 'Surge 桌面', message: '確定要' + t + '？', detail: '還沒存檔的內容請先存好。', buttons: [t, '取消'], defaultId: 1, cancelId: 1, noLink: true })).response === 0 });
+  setTimeout(() => tools.scan(), 9000); // 先找好電腦上有哪些程式，打開小工具就不用等
+  readCloud();
+  powerMonitor.on('resume', () => { clearTimeout(calTimer); calTimer = setTimeout(readCloud, 8000); });
   buildTray();
   applyAutostart();
   startIndexer();
@@ -950,6 +1089,6 @@ app.on('before-quit', (e) => {
   stopCollect(); // 正在收檔就停下來，把複製到一半的清掉
   Promise.race([collectRun, new Promise((ok) => setTimeout(ok, 2000))]).catch(() => {}).then(() => showIcons(3000)).then(() => desktop.close(2000)).finally(() => { restored = true; app.quit(); });
 });
-app.on('will-quit', () => { globalShortcut.unregisterAll(); U.installNow(false); }); // 已下載好新版就在結束時安裝
+app.on('will-quit', () => { tools.close(); globalShortcut.unregisterAll(); U.installNow(false); }); // 已下載好新版就在結束時安裝
 
 app.on('quit', () => { if (desktop.stuck()) process.kill(process.pid); }); // 檔案總管卡住時不等它

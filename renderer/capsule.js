@@ -1,37 +1,16 @@
 'use strict';
-const META = { todo: ['待辦', 'l'], weather: ['天氣', 'c'], music: ['音樂', 'p'], memo: ['隨記', 'b'], lunar: ['農曆節氣', 'y'] };
-async function build() {
-  const pins = await sd.invoke('store:get', 'pins', ['todo', 'weather', 'music', 'memo', 'lunar']);
-  const cap = document.getElementById('cap');
-  cap.querySelectorAll('.chip, .hint').forEach((x) => x.remove());
-  for (const k of Object.keys(META)) {
-    if (!pins.includes(k)) continue;
-    const b = h('button', { class: 'chip cat-' + META[k][1] }, META[k][0]);
-    b.addEventListener('click', () => sd.invoke('panel:toggle', k));
-    cap.append(b);
-  }
-  cap.append(h('span', { class: 'hint nw' }, 'F7／雙擊桌面空白處'));
-  requestAnimationFrame(() => sd.invoke('capsule:width', Math.ceil(cap.getBoundingClientRect().width) + 16));
-}
-// 整條都可以按住拖曳（包含按鈕）；移動不到 5 像素算點一下
-addEventListener('pointerdown', (e) => {
-  if (e.button !== 0) return;
-  let on = false, raf = 0;
-  const move = (ev) => {
-    if (!on && Math.hypot(ev.screenX - e.screenX, ev.screenY - e.screenY) < 5) return;
-    on = true;
-    if (!raf) raf = requestAnimationFrame(() => { raf = 0; sd.invoke('capsule:drag', e.clientX, e.clientY); });
-  };
-  const up = (ev) => {
-    for (const [k, f] of [['pointermove', move], ['pointerup', up], ['pointercancel', up]]) removeEventListener(k, f);
-    if (!on) return;
-    cancelAnimationFrame(raf);
-    const stop = (c) => { c.stopPropagation(); c.preventDefault(); };
-    addEventListener('click', stop, { capture: true, once: true }); // 拖完放開不算點按鈕
-    setTimeout(() => removeEventListener('click', stop, { capture: true }), 50);
-    sd.invoke('capsule:drop', e.clientX, e.clientY);
-  };
-  addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
-});
-sd.on('store:changed', (k) => { if (k === 'pins') build(); });
-document.fonts.ready.then(build);
+// 上方功能列：音樂（含播放控制）、設置；點圖示或空白處叫出小工具
+const cap = document.getElementById('cap');
+const btn = (icon, op, label) => h('button', { class: 'cbtn', title: label, 'aria-label': label, html: icon, onclick: () => sd.invoke('music:cmd', { op }) });
+const play = btn(ICON.play, 'toggle', '播放或暫停');
+const name = h('button', { class: 'song', title: '開啟音樂播放', onclick: () => sd.invoke('music:toggle') });
+cap.append(
+  h('button', { class: 'chip cat-p', onclick: () => sd.invoke('music:toggle') }, '音樂'),
+  btn(ICON.prev, 'prev', '上一首'), play, btn(ICON.next, 'next', '下一首'), name,
+  h('button', { class: 'chip cat-c', onclick: () => sd.invoke('settings:toggle') }, '設置'));
+const show = (st) => { name.textContent = st.track ? st.track.title : '尚未播放'; play.innerHTML = st.playing ? ICON.pause : ICON.play; };
+sd.on('music:state', show);
+sd.invoke('music:state').then(show);
+document.fonts.ready.then(() => requestAnimationFrame(() => sd.invoke('capsule:width', Math.ceil(cap.getBoundingClientRect().width) + 16)));
+cap.addEventListener('click', (e) => { if (!e.target.closest('button')) sd.invoke('panel:toggle'); });
+dragWindow(window, (x, y) => sd.invoke('capsule:drag', x, y), (x, y) => sd.invoke('capsule:drop', x, y));
