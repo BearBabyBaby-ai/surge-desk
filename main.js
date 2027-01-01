@@ -9,6 +9,7 @@ const Store = require('./lib/store');
 const win32 = require('./lib/win32');
 const calendar = require('./lib/calendar');
 const tools = require('./lib/tools');
+const fileops = require('./lib/fileops');
 const weather = require('./lib/weather');
 const todoparse = require('./lib/todoparse');
 const id3 = require('./lib/id3');
@@ -177,7 +178,7 @@ function placeNew(f, placed) {
 function boundsOf(f) {
   const a = wa();
   if (f.min) {
-    const b = { x: Math.round(a.x + f.m.x * a.width), y: Math.round(a.y + f.m.y * a.height), width: MINI.w, height: MINI.h }, s = areaOf(b);
+    const b = { x: Math.round(a.x + f.m.x * a.width), y: Math.round(a.y + f.m.y * a.height), width: Math.min(MINI.w, Math.max(MIN_FENCE.w, Math.round(f.r.w * a.width))), height: MINI.h }, s = areaOf(b); // 不比原本寬，才不會壓到隔壁
     return { ...b, x: clamp(b.x, s.x, s.x + s.width - b.width), y: clamp(b.y, s.y, s.y + s.height - b.height) };
   }
   const r = f.r || { x: 0.02, y: 0.1, w: 0.19, h: 0.4 };
@@ -434,6 +435,71 @@ function syncFences() {
 }
 
 let refreshing = null;
+// 使用者自己放到別的分類框框的項目：固定在那一格（只記位置，檔案留在桌面）
+function applyPlaced() {
+  const m = store.get('placed', {});
+  if (!Object.keys(m).length) return;
+  for (const i of desk.items) if (m[i.path]) i.cat = m[i.path];
+  if (desk.real) { // 檔案已經不在桌面的就不用記了
+    const now = new Set(desk.items.map((i) => i.path)), gone = Object.keys(m).filter((p) => !now.has(p) && !fs.existsSync(p));
+    if (gone.length) { for (const p of gone) delete m[p]; store.set('placed', m); }
+  }
+}
+const orderKey = (f) => f.cat || f.id;
+function editOrder(fn) { const m = store.get('order', {}); fn(m); store.set('order', m); }
+function swapPath(a, b) { // 檔案換了位置或名字，記住的位置跟著換
+  const m = store.get('placed', {});
+  if (m[a]) { m[b] = m[a]; delete m[a]; store.set('placed', m); }
+  editOrder((o) => { for (const k of Object.keys(o)) o[k] = o[k].map((p) => (p === a ? b : p)); });
+}
+const failBox = (t, l) => { if (l.length) dialog.showMessageBox({ type: 'warning', title: 'Surge 桌面', message: t, detail: l.slice(0, 8).join('\n') + (l.length > 8 ? `\n…共 ${l.length} 個` : ''), buttons: ['知道了'], noLink: true }); };
+const whyNot = (e) => (['EPERM', 'EACCES', 'EBUSY'].includes(e.code) ? '正在使用中，或沒有權限' : e.code === 'ENOENT' ? '找不到檔案' : /[一-鿿]/.test(e.message) ? e.message : '沒有成功');
+const sendChanged = (id) => { const w = fenceWins.get(id); if (w && !w.isDestroyed()) w.webContents.send('fence:changed'); };
+// 把項目放到某一格；before：排在哪一個前面（空的＝最後）
+async function moveItems(paths, toId, before, all) {
+  const to = store.get('fences', []).find((f) => f.id === toId);
+  if (!to) return;
+  const bad = [], put = [], dirs = deskDirs().map(fileops.norm);
+  const trash = (p) => shell.trashItem(p);
+  for (const p of paths) {
+    try {
+      const sys = p.startsWith('::'), onDesk = sys || dirs.includes(fileops.norm(path.dirname(p)));
+      if (to.cat) {
+        const n = onDesk ? p : await fileops.move(p, app.getPath('desktop'), trash);
+        if (n !== p) swapPath(p, n);
+        const m = store.get('placed', {}); m[n] = to.cat; store.set('placed', m);
+        put.push(n);
+      } else {
+        if (sys) throw new Error('系統圖示只能放在分類框框');
+        const n = await fileops.move(p, to.folder, trash);
+        if (n !== p) swapPath(p, n);
+        put.push(n);
+      }
+    } catch (e) { bad.push(path.basename(p).replace(/^::.*/, '系統圖示') + '：' + whyNot(e)); }
+  }
+  if (put.length) editOrder((o) => {
+    for (const k of Object.keys(o)) o[k] = o[k].filter((p) => !put.includes(p));
+    if (!all && !o[orderKey(to)]) return; // 從選單移過去、那格又沒排過，就照預設排序
+    const l = (all || o[orderKey(to)]).filter((p) => !put.includes(p)), i = before ? l.indexOf(before) : -1;
+    l.splice(i < 0 ? l.length : i, 0, ...put);
+    o[orderKey(to)] = l;
+  });
+  await refreshSoon();
+  for (const f of store.get('fences', [])) sendChanged(f.id);
+  failBox('有項目沒有移動', bad);
+}
+async function refreshSoon() { if (refreshing) await refreshing; await refreshDesk(); }
+async function deleteItems(paths) {
+  const bad = [];
+  for (const p of paths) {
+    if (p.startsWith('::')) { bad.push('系統圖示不能刪除'); continue; }
+    try { await shell.trashItem(p); } catch (e) { bad.push(path.basename(p) + '：' + (fs.existsSync(p) ? '正在使用中，或沒有權限' : '找不到檔案')); }
+  }
+  await refreshSoon();
+  for (const f of store.get('fences', [])) if (!f.cat) sendChanged(f.id);
+  failBox('有項目沒有刪除', [...new Set(bad)]);
+}
+
 function refreshDesk() {
   if (!refreshing) refreshing = doRefresh().catch((e) => console.error('整理桌面', e)).finally(() => { refreshing = null; });
   return refreshing;
@@ -442,6 +508,7 @@ async function doRefresh() {
   const d = await readDesk();
   if (!d || quitting) return;
   desk = d;
+  applyPlaced();
   const changed = [];
   for (const c of CATS) {
     const rev = (d.real ? 'r' : 'f') + itemsOf(c.key).map((i) => i.path + '|' + i.name + '|' + i.isDir).sort().join('\n');
@@ -916,18 +983,34 @@ handle('fence:items', async (e, id) => {
     if (!d.sys) try { st = await fs.promises.stat(d.path); } catch (err) {}
     out.push({ ...d, size: st ? st.size : 0, mtime: st ? st.mtimeMs : 0 });
   }
-  out.sort((a, b) => (!!b.sys - !!a.sys) || (b.isDir - a.isDir) || a.name.localeCompare(b.name, 'zh-Hant', { numeric: true }));
+  const ord = new Map((store.get('order', {})[orderKey(f)] || []).map((p, i) => [p, i])), at = (x) => (ord.has(x.path) ? ord.get(x.path) : 1e9); // 自己排過的在前，新來的接在後面
+  out.sort((a, b) => (at(a) - at(b)) || (!!b.sys - !!a.sys) || (b.isDir - a.isDir) || a.name.localeCompare(b.name, 'zh-Hant', { numeric: true }));
   return out;
 });
 handle('file:icon', (e, p, large) => fileIcon(p, large));
 handle('fence:shown', (e, id, rev, count) => { shown.set(id, { rev, count }); return hideIcons(); });
 const openItem = (p) => { if (p.startsWith('::')) spawn('explorer.exe', ['shell:' + p], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref(); else return shell.openPath(p); };
 handle('file:open', (e, p) => openItem(p));
-handle('file:menu', (e, p) => {
+handle('file:menu', (e, id, paths) => {
+  const files = paths.filter((p) => !p.startsWith('::')), one = paths.length === 1, p = paths[0], n = files.length > 1 ? ` ${files.length} 個` : '';
   Menu.buildFromTemplate([
-    { label: '開啟', click: () => openItem(p) },
-    { label: '在檔案總管中顯示', visible: !p.startsWith('::'), click: () => shell.showItemInFolder(p) }
+    { label: '開啟', click: () => paths.forEach(openItem) },
+    { label: '在檔案總管中顯示', visible: one && files.length > 0, click: () => shell.showItemInFolder(p) },
+    { type: 'separator' },
+    { label: '移到', submenu: store.get('fences', []).filter((f) => f.id !== id && (f.cat || files.length)).map((f) => ({ label: f.name.replace(/&/g, '&&'), click: () => moveItems(f.cat ? paths : files, f.id) })) },
+    { label: '剪下' + n, visible: files.length > 0, click: () => fileops.toClipboard(files, true) },
+    { label: '複製' + n, visible: files.length > 0, click: () => fileops.toClipboard(files, false) },
+    { label: '重新命名', visible: one && files.length > 0, click: () => e.sender.send('file:rename', p) },
+    { type: 'separator', visible: files.length > 0 },
+    { label: '刪除' + n + '（到資源回收筒）', visible: files.length > 0, click: () => deleteItems(files) }
   ]).popup({ window: BrowserWindow.fromWebContents(e.sender) });
+});
+handle('file:move', (e, paths, to, before, all) => moveItems(paths, to, before, all));
+handle('file:delete', (e, paths) => deleteItems(paths));
+handle('file:rename', async (e, p, name, was) => {
+  try { const n = await fileops.rename(p, name, was); if (n !== p) swapPath(p, n); } catch (err) { failBox('沒有重新命名', [whyNot(err)]); }
+  await refreshSoon();
+  e.sender.send('fence:changed');
 });
 handle('file:reveal', (e, p) => { shell.showItemInFolder(p); });
 handle('fence:menu', (e, id) => fenceMenu(BrowserWindow.fromWebContents(e.sender), id));

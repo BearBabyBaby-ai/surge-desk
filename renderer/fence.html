@@ -25,6 +25,11 @@ body { padding: 6px; }
 .tile.sel { background: rgba(47,174,151,.14); box-shadow: inset 0 0 0 1.5px var(--teal); }
 .tile img { width: 40px; height: 40px; object-fit: contain; pointer-events: none; }
 .tile .fn { font-size: 12px; line-height: 15px; text-align: center; width: 100%; padding: 0 2px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-all; }
+.tile.dl { box-shadow: -3px 0 0 -1px var(--teal); }
+.tile.dr { box-shadow: 3px 0 0 -1px var(--teal); }
+.fence.over { box-shadow: 0 0 0 2px var(--teal); }
+.tile .rn { width: 100%; height: 24px; font-size: 12px; text-align: center; border: 1.5px solid var(--teal); border-radius: 8px; background: #fff; outline: none; padding: 0 3px; }
+.lasso { position: fixed; z-index: 9; border: 1px solid var(--teal); border-radius: 6px; background: rgba(47,174,151,.14); pointer-events: none; }
 .empty { grid-column: 1 / -1; color: var(--mut); font-size: var(--f-sub); text-align: center; padding-top: 24px; }
 .prog { margin: 0 12px 12px; padding: 8px 12px; border-radius: 14px; background: rgba(255,255,255,.85); border: 1.5px solid var(--ob); flex: none; }
 .prog .row { display: flex; justify-content: space-between; gap: 8px; font-size: var(--f-small); }

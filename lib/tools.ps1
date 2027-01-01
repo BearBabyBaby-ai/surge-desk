@@ -42,7 +42,7 @@ function Apps {
   $p = @{}
   foreach ($e in 'winword', 'excel', 'photoshop', 'illustrator', 'notepad++') {
     foreach ($root in 'HKCU:\Software', 'HKLM:\Software', 'HKLM:\Software\WOW6432Node') {
-      $f = (Get-Item -LiteralPath "$root\Microsoft\Windows\CurrentVersion\App Paths\$e.exe").GetValue('')
+      $f = $null; $f = (Get-Item -LiteralPath "$root\Microsoft\Windows\CurrentVersion\App Paths\$e.exe").GetValue('')
       if ($f) { $f = [Environment]::ExpandEnvironmentVariables($f).Trim('"'); if (Test-Path -LiteralPath $f) { $p[$e] = $f; break } }
     }
   }
