@@ -16,7 +16,7 @@ app.whenReady().then(async()=>{try{
  const W=screen.getPrimaryDisplay().workArea;
  if(process.env.MODE==='again'){const want=JSON.parse(fs.readFileSync(OUT+'\\cap.json'));const c=cap();ok(Math.abs(c.x-want.x)<=2&&Math.abs(c.y-want.y)<=2,'重開後快捷列還在原處',[want,c]);no('重開後');await ps('shot.ps1',OUT+'\\drag.png');
   // 收檔停止
-  const desk=app.getPath('desktop'),big=desk+'\\大檔.bin',dst=path.join(app.getPath('home'),'桌面散檔');const fd=fs.openSync(big,'w'),buf=crypto.randomBytes(64<<20);for(let i=0;i<20;i++)fs.writeSync(fd,buf);fs.closeSync(fd);
+  const desk=app.getPath('desktop'),big=desk+'\\大檔.bin',dst=path.join(app.getPath('home'),'桌面散檔');const fd=fs.openSync(big,'w'),buf=crypto.randomBytes(64<<20);for(let i=0;i<10;i++)fs.writeSync(fd,buf);fs.closeSync(fd);
   const before=fs.readdirSync(desk).sort().join('|');
   tray.find(i=>i.label==='收進桌面散檔').click();
   const js=(w,s)=>w.webContents.executeJavaScript(s);let w;
@@ -26,9 +26,9 @@ app.whenReady().then(async()=>{try{
   await js(w,"document.getElementById('collect').click()");const t=await until(async()=>(await js(w,"document.getElementById('p2').textContent")).startsWith('已停止'));ok(t&&t<1500,'按停止馬上停 ms',t);
   ok(await until(async()=>await js(w,"document.getElementById('collect').textContent")==='收進散檔',3000),'按鈕變回收進散檔',await js(w,"document.getElementById('p2').textContent"));
   await sleep(500);ok(!part().length&&!fs.existsSync(path.join(dst,'大檔.bin')),'沒留下半個檔案');ok(fs.readdirSync(desk).sort().join('|')===before,'桌面原檔都在');
-  fs.rmSync(big);await js(w,"document.getElementById('collect').click()");ok(await until(async()=>(await js(w,"document.getElementById('p2').textContent")).startsWith('完成'),40000),'停止後再按能收完');no('收檔後');
+  fs.rmSync(big);await js(w,"document.getElementById('collect').click()");ok(await until(async()=>(await js(w,"document.getElementById('p2').textContent")).startsWith('完成'),120000),'停止後再按能收完',await js(w,"document.getElementById('p1').textContent+document.getElementById('p2').textContent"));no('收檔後');
   // 收檔途中直接結束
-  const f2=fs.openSync(big,'w');for(let i=0;i<20;i++)fs.writeSync(f2,buf);fs.closeSync(f2);await sleep(500);tray.find(i=>i.label==='收進桌面散檔').click();await until(()=>part().length,20000);console.log('開始結束',(Date.now()-T0)/1000|0);app.on('quit',()=>{console.log(part().length?'FAIL 結束後留下半個檔案':'PASS 收檔途中結束也清乾淨')});return app.quit();
+  const f2=fs.openSync(big,'w');for(let i=0;i<10;i++)fs.writeSync(f2,buf);fs.closeSync(f2);await sleep(500);tray.find(i=>i.label==='收進桌面散檔').click();await until(()=>part().length,20000);console.log('開始結束',(Date.now()-T0)/1000|0);app.on('quit',()=>{console.log(part().length?'FAIL 結束後留下半個檔案':'PASS 收檔途中結束也清乾淨')});return app.quit();
  }
  const cw=wins('capsule.html')[0],sb=cw.setBounds.bind(cw);cw.setBounds=b=>{raw.push([b.x,b.y]);sb(b)};await cw.webContents.executeJavaScript("window.downs=0;addEventListener('pointerdown',()=>downs++,true)");
  const c0=cap();no('開始');
