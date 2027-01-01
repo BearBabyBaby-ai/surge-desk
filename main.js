@@ -178,7 +178,7 @@ function placeNew(f, placed) {
 function boundsOf(f) {
   const a = wa();
   if (f.min) {
-    const b = { x: Math.round(a.x + f.m.x * a.width), y: Math.round(a.y + f.m.y * a.height), width: Math.min(MINI.w, Math.max(MIN_FENCE.w, Math.round(f.r.w * a.width))), height: MINI.h }, s = areaOf(b); // 不比原本寬，才不會壓到隔壁
+    const b = { x: Math.round(a.x + f.m.x * a.width), y: Math.round(a.y + f.m.y * a.height), width: Math.min(MINI.w, Math.round(f.r.w * a.width)), height: MINI.h }, s = areaOf(b); // 不比原本寬，才不會壓到隔壁
     return { ...b, x: clamp(b.x, s.x, s.x + s.width - b.width), y: clamp(b.y, s.y, s.y + s.height - b.height) };
   }
   const r = f.r || { x: 0.02, y: 0.1, w: 0.19, h: 0.4 };

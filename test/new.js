@@ -29,7 +29,7 @@ app.whenReady().then(async()=>{try{
   ok(await until(async()=>(await ls('我的資料')).length===2,8000),'資料夾框框開好');
   const doc=await fw('桌面・文件'),img=await fw('桌面・圖片'),P=n=>path.join(d,n);
   // 真的用滑鼠拖
-  const at=async(w,n)=>{const r=await js(w,`(()=>{const t=[...document.querySelectorAll('.tile')].find(x=>x.innerText.trim()===${JSON.stringify(n)});t.scrollIntoView({block:'nearest'});const r=t.getBoundingClientRect();return[r.x+r.width/2,r.y+24]})()`),b=w.getBounds();return[b.x+r[0],b.y+r[1]]};
+  const at=async(w,n)=>{const r=await js(w,`(()=>{const t=[...document.querySelectorAll('.tile')].find(x=>x.innerText.trim().startsWith(${JSON.stringify(n.replace(/\.\w+$/,''))}));t.scrollIntoView({block:'nearest'});const r=t.getBoundingClientRect();return[r.x+r.width/2,r.y+24]})()`),b=w.getBounds();return[b.x+r[0],b.y+r[1]]};
   const a=await at(doc,'報告 1.pdf'),b=await at(img,'照片 2.png');await drag(a[0],a[1],b[0]-20,b[1]);ok(await until(async()=>(await ls('桌面・圖片')).some(x=>x.startsWith('報告 1')),6000),'滑鼠拖到別的分類框框',await ls('桌面・圖片'));ok(!(await ls('桌面・文件')).some(x=>x.startsWith('報告 1'))&&fs.existsSync(P('報告 1.pdf')),'原本那格沒了、檔案還在桌面');
   const nm=(await ls('桌面・圖片')).find(x=>x.startsWith('報告 1'));ok((await ls('桌面・圖片'))[1]===nm,'放在指定的位置');
   const im=await ls('桌面・圖片'),c1=await at(img,im[im.length-1]),c2=await at(img,im[0]);await drag(c1[0],c1[1],c2[0]-22,c2[1]);ok(await until(async()=>(await ls('桌面・圖片'))[0]===im[im.length-1],5000),'同一格拖曳換順序',await ls('桌面・圖片'));
@@ -77,7 +77,7 @@ app.whenReady().then(async()=>{try{
  pick=[A];await js(mw(),"[...document.querySelectorAll('.btn')].find(x=>x.textContent==='開啟檔案').click()");ok(await until(async()=>(await cur()).startsWith('A'),6000),'開啟檔案就播');await js(cap(),"sd.invoke('store:set','musicLoop','all')");await sleep(300);if((await state()).playing)await js(cap(),"sd.invoke('music:cmd',{op:'toggle'})");for(const w of wins('music.html'))w.hide();
  // 縮小、拖曳、放大
  const drag=async(x,Y,X2,Y2)=>{const p=screen.dipToScreenPoint({x:Math.round(x),y:Math.round(Y)}),q=screen.dipToScreenPoint({x:Math.round(X2),y:Math.round(Y2)});await new Promise(r=>cp.execFile('node',[path.join(__dirname,'mouse.js'),p.x,p.y,q.x,q.y],(e,o,er)=>{console.log('滑鼠',(o||'').trim(),er||'');r()}));await sleep(1000)};
- const F=wins('fence.html'),f=F[0],b0=f.getBounds(),others=F.slice(1).map(w=>w.getBounds());await js(f,"document.getElementById('mm').click()");await sleep(700);const m0=f.getBounds();ok(Math.abs(m0.height-58)<2&&m0.width<=221,'縮小只剩標題',m0);no('縮小後');
+ const F=wins('fence.html'),f=F[0],b0=f.getBounds(),others=F.slice(1).map(w=>w.getBounds());await js(f,"document.getElementById('mm').click()");await sleep(700);const m0=f.getBounds();ok(Math.abs(m0.height-58)<2&&m0.width<=221&&m0.width<=b0.width+1,'縮小只剩標題',m0);no('縮小後');
  const W=screen.getPrimaryDisplay().workArea;await drag(m0.x+90,m0.y+29,W.x+W.width*0.35+90,W.y+W.height-40);const m1=f.getBounds();ok(Math.hypot(m1.x-m0.x,m1.y-m0.y)>60,'縮小後能拖走',[m0,m1]);no('拖走後');
  await js(f,"document.getElementById('mm').click()");await sleep(700);ok(same(f.getBounds(),b0),'放大回原位置和大小',[b0,f.getBounds()]);no('放大後');ok(F.slice(1).every((w,i)=>same(w.getBounds(),others[i])),'別的框框沒動');
  // 原位被佔

@@ -82,8 +82,8 @@ jobs:
           foreach($e in 'WINWORD','EXCEL','Photoshop'){ Copy-Item C:\Windows\System32\charmap.exe "$fake\$e.exe"; $k="HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\$e.exe"; New-Item $k -Force|Out-Null; Set-Item $k "$fake\$e.exe" }
           Get-ChildItem "$env:ProgramData\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter 'Notepad++*' | Remove-Item -Force
           Remove-Item 'HKLM:\Software\Microsoft\Windows\CurrentVersion\App Paths\notepad++.exe','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths\notepad++.exe' -ErrorAction SilentlyContinue
-          Copy-Item C:\Windows\System32\charmap.exe "$fake\notepad++.exe"
-          $w=(New-Object -ComObject WScript.Shell).CreateShortcut("$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Notepad++.lnk"); $w.TargetPath="$fake\notepad++.exe"; $w.Save()
+          mkdir C:\npp -Force|Out-Null; Copy-Item C:\Windows\System32\charmap.exe C:\npp\notepad++.exe
+          $w=(New-Object -ComObject WScript.Shell).CreateShortcut("$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Notepad++.lnk"); $w.TargetPath="C:\npp\notepad++.exe"; $w.Save()
           function run(){ $p=Start-Process node_modules\electron\dist\electron.exe -ArgumentList @('-r',"$pwd\test\new.js","--force-device-scale-factor=$($m[2])",'.') -RedirectStandardOutput o.txt -RedirectStandardError e.txt -PassThru; if(!$p.WaitForExit(240000)){'FAIL 沒有正常結束'; taskkill /f /t /pid $p.Id|Out-Null}; Get-Content o.txt -Encoding utf8; Get-Content e.txt -Encoding utf8 | Select-String -NotMatch 'ERROR:' | Select -First 15 }
           $env:MODE='new'; run
           "--- 底層直接問"; 'get','apps' | powershell -NoProfile -ExecutionPolicy Bypass -File lib/tools.ps1
