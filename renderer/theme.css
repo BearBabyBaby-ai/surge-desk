@@ -1,0 +1,43 @@
+/* Surge 主題（照 Surge_主題設定參數：水彩淺色系、玻璃卡片、禁止深色底、字重一律 400） */
+@import url('fonts/huninn.css');
+:root {
+  --ink: #4a3a32; --ink2: #5e4a3e; --mut: #7d6b5f; --title: #e8734a;
+  --teal: #2fae97; --pill: #3a9fb0;
+  --glass: rgba(255,255,255,.74); --glass-b: rgba(255,255,255,.98); --shadow: 0 8px 22px rgba(70,140,170,.14);
+  --line: rgba(90,150,170,.20); --ob: rgba(90,150,170,.35);
+  --r-card: 26px; --r-panel: 18px; --r-sm: 12px;
+  --f-title: 24px; --f-body: 14px; --f-sub: 13px; --f-small: 12px; --f-big: 40px;
+}
+.cat-g { --p:#cdeee2; --t:#0f6f5f; --l:#e6f7f0; --s:#3fb1a5; }
+.cat-o { --p:#fbe3c2; --t:#b45a12; --l:#fdf1e0; --s:#f08a5b; }
+.cat-p { --p:#ece4ff; --t:#5f3dc4; --l:#f5f1ff; --s:#9b85d6; }
+.cat-c { --p:#dcf5f7; --t:#0b7285; --l:#edfafb; --s:#5aa7dc; }
+.cat-b { --p:#f6ead9; --t:#854d0e; --l:#fbf4ec; --s:#c58b55; }
+.cat-l { --p:#eef3c8; --t:#6d7f24; --l:#f6f9e3; --s:#93b04a; }
+.cat-r { --p:#fde0e0; --t:#b02a2a; --l:#feefef; --s:#ec6b62; }
+.cat-k { --p:#e9ecef; --t:#495057; --l:#f4f5f7; --s:#97a2ab; }
+.cat-y { --p:#fcefcb; --t:#8f5f10; --l:#fdf7e5; --s:#e5a93a; }
+* { box-sizing: border-box; font-weight: 400; }
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+body { font-family: 'Huninn', 'Noto Sans TC', 'Microsoft JhengHei', sans-serif; color: var(--ink); font-size: var(--f-body); user-select: none; -webkit-font-smoothing: antialiased; }
+input, textarea, button { font-family: inherit; font-size: inherit; color: inherit; font-weight: 400; }
+.nw { white-space: nowrap; }
+.glass { background: var(--glass); border: 1.5px solid var(--glass-b); box-shadow: var(--shadow); backdrop-filter: blur(14px); }
+.card { border-radius: var(--r-card); overflow: hidden; background: var(--l); border: 1.5px solid var(--s); box-shadow: var(--shadow); display: flex; flex-direction: column; }
+.card-h { height: 38px; flex: none; background: var(--p); color: var(--t); display: flex; align-items: center; gap: 8px; padding: 0 16px; font-size: 15px; }
+.btn { height: 44px; padding: 0 22px; border-radius: 999px; border: 1.5px solid var(--ob); background: rgba(255,255,255,.8); color: var(--ink); cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.btn:hover { background: #fff; }
+.btn.pri { background: linear-gradient(180deg, #bfe9dc, #8fd8c4); color: #0f5f52; border: 0; }
+.btn.sm { height: 32px; padding: 0 14px; font-size: var(--f-sub); }
+.btn:disabled { opacity: .5; cursor: default; }
+.pill { display: inline-flex; align-items: center; height: 26px; padding: 0 12px; border-radius: 999px; background: var(--pill); color: #fff; font-size: var(--f-small); white-space: nowrap; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px; background: var(--p); color: var(--t); border: 1px solid var(--s); font-size: 11px; white-space: nowrap; }
+.mut { color: var(--mut); }
+.title { color: var(--title); font-size: var(--f-title); }
+.field { height: 44px; border-radius: 999px; border: 1.5px solid var(--ob); background: rgba(255,255,255,.9); padding: 0 16px; outline: none; }
+.field:focus { border-color: var(--teal); }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: rgba(90,150,170,.35); border-radius: 999px; }
+::-webkit-scrollbar-track { background: transparent; }
+.ico { width: 18px; height: 18px; flex: none; }
+.hide { display: none !important; }

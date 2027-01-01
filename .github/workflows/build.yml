@@ -1,0 +1,28 @@
+name: build
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['download/**', 'CLAUDE.md']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  desktop:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: 打包安裝檔（未簽章）
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+        run: |
+          npm install --no-audit --no-fund
+          npm run dist
+          copy dist\surge-desk-setup.exe surge-desk-setup.exe
+      - name: 發佈 desktop-build
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: desktop-build
+          name: 電腦版安裝檔（未簽章）
+          prerelease: true
+          files: surge-desk-setup.exe

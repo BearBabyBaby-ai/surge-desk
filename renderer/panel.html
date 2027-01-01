@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'">
+<title>小工具</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="widgets.css">
+<style>
+body { padding: 10px; }
+.panel { height: 100%; border-radius: var(--r-card); padding: 16px 20px 20px; display: flex; flex-direction: column; background: rgba(255,255,255,.82); position: relative; overflow: hidden; }
+.panel::before { content: ''; position: absolute; inset: 0; z-index: -1; background: radial-gradient(circle at 8% 6%, rgba(255,255,255,.95), transparent 38%), radial-gradient(circle at 92% 94%, rgba(255,236,222,.7), transparent 42%), radial-gradient(circle at 94% 8%, rgba(214,240,236,.8), transparent 40%), linear-gradient(180deg, #dcf0fa, #e9f7f6 50%, #dff0f9); }
+.top { display: flex; align-items: center; gap: 10px; flex: none; -webkit-app-region: drag; }
+.top img { width: 40px; height: 40px; border-radius: 50%; }
+.top .hint { margin-left: auto; font-size: var(--f-sub); color: var(--mut); }
+.grid { flex: 1; min-height: 0; margin-top: 14px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; overflow-y: auto; padding-bottom: 4px; }
+.col { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+.w-todo { flex: 1; min-height: 420px; }
+.w-memo { flex: 1; min-height: 160px; }
+.w-music, .w-weather, .w-lunar { flex: none; }
+.flash { animation: flash 1.2s ease; }
+@keyframes flash { 0%, 100% { box-shadow: var(--shadow); } 30% { box-shadow: 0 0 0 4px var(--teal); } }
+@media (max-width: 1000px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .col3 { grid-column: 1 / -1; } }
+@media (prefers-reduced-motion: reduce) { .flash { animation: none; } }
+</style>
+</head>
+<body>
+<div class="panel glass">
+  <div class="top"><img src="img/logo.png" alt="SURGE"><span class="title nw">小工具</span><span class="pill">F7</span><span class="hint nw">F7 或 雙擊桌面空白處 叫出／收起</span></div>
+  <div class="grid"><div class="col" id="c1"></div><div class="col" id="c2"></div><div class="col col3" id="c3"></div></div>
+</div>
+<script src="common.js"></script>
+<script src="widgets.js"></script>
+<script src="panel.js"></script>
+</body>
+</html>

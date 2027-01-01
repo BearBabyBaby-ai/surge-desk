@@ -1,0 +1,61 @@
+{
+  "name": "surge-desk",
+  "productName": "Surge 桌面",
+  "version": "1.0.0",
+  "description": "Surge 桌面：桌面收納格子、全磁碟搜尋、剪貼簿、桌面小工具",
+  "main": "main.js",
+  "author": "BearBabyBaby-ai",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --x64 --publish never"
+  },
+  "dependencies": {
+    "koffi": "2.16.4",
+    "lunar-javascript": "1.8.3",
+    "tesseract.js": "5.1.1"
+  },
+  "devDependencies": {
+    "electron": "33.2.1",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "io.github.bearbabybaby_ai.surgedesk",
+    "productName": "Surge 桌面",
+    "executableName": "SurgeDesk",
+    "artifactName": "surge-desk-setup.${ext}",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "lib/**",
+      "renderer/**",
+      "package.json",
+      "node_modules/**",
+      "!node_modules/koffi/build/koffi/{darwin_arm64,darwin_x64,freebsd_arm64,freebsd_ia32,freebsd_x64,linux_arm64,linux_armhf,linux_ia32,linux_loong64,linux_riscv64d,linux_x64,musl_arm64,musl_x64,openbsd_ia32,openbsd_x64,win32_arm64,win32_ia32}/**"
+    ],
+    "extraResources": [
+      {
+        "from": "tessdata",
+        "to": "tessdata"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerIcon": "build/installer.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "shortcutName": "Surge 桌面"
+    },
+    "asar": false
+  }
+}

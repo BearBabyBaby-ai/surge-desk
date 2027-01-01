@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'">
+<title>全磁碟搜尋</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+body { padding: 10px; }
+.box { height: 100%; border-radius: var(--r-card); background: rgba(255,255,255,.88); display: flex; flex-direction: column; overflow: hidden; }
+.top { display: flex; align-items: center; gap: 12px; padding: 16px 20px 10px; -webkit-app-region: drag; }
+.top img { width: 44px; height: 44px; border-radius: 50%; }
+.q { margin: 0 20px; display: flex; align-items: center; gap: 10px; height: 50px; border-radius: 999px; border: 1.5px solid var(--ob); background: rgba(255,255,255,.95); padding: 0 18px; color: var(--teal); }
+.q:focus-within { border-color: var(--teal); }
+.q input { flex: 1; border: 0; outline: none; background: transparent; font-size: 18px; color: var(--ink); }
+.meta { display: flex; justify-content: space-between; gap: 12px; padding: 12px 24px 4px; font-size: var(--f-sub); color: var(--ink2); }
+.cols { display: flex; padding: 4px 30px 4px 80px; font-size: var(--f-small); color: var(--mut); }
+.cols .c1 { flex: 1; } .cols .c2 { width: 86px; text-align: center; } .cols .c3 { width: 150px; text-align: center; }
+.list { flex: 1; min-height: 0; overflow-y: auto; position: relative; margin: 0 12px; }
+.row { position: absolute; left: 0; right: 0; height: 60px; display: flex; align-items: center; gap: 14px; padding: 0 14px; border-radius: 16px; border: 1.5px solid transparent; cursor: default; }
+.row:hover { background: rgba(255,255,255,.75); }
+.row.sel { background: #e6f7f0; border-color: #3fb1a5; }
+.row img { width: 36px; height: 36px; object-fit: contain; flex: none; }
+.row .nm { flex: 1; min-width: 0; }
+.row .n1 { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .n2 { font-size: var(--f-small); color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.row .sz { width: 86px; text-align: center; font-size: var(--f-sub); color: var(--ink2); flex: none; }
+.row .tm { width: 150px; text-align: center; font-size: var(--f-sub); color: var(--ink2); flex: none; }
+mark { background: #fcefcb; color: #8f5f10; border-radius: 4px; padding: 0 1px; }
+.empty { text-align: center; color: var(--mut); padding-top: 40px; font-size: var(--f-sub); }
+.foot { display: flex; gap: 18px; padding: 10px 24px; border-top: 1px solid var(--line); font-size: var(--f-small); color: var(--mut); flex: none; }
+</style>
+</head>
+<body>
+<div class="box glass">
+  <div class="top"><img src="img/logo.png" alt=""><span class="title nw">全磁碟搜尋</span><span class="pill">Alt+D</span></div>
+  <label class="q"><span id="qi"></span><input id="q" aria-label="搜尋檔案或資料夾" placeholder="輸入檔名，多個字用空白隔開" autocomplete="off"></label>
+  <div class="meta"><span id="scope" class="nw"></span><span id="count" class="nw"></span></div>
+  <div class="cols"><span class="c1">名稱與位置</span><span class="c2">大小</span><span class="c3">修改時間</span></div>
+  <div class="list" id="list"><div id="spacer"></div></div>
+  <div class="foot"><span class="nw">↑↓ 選擇</span><span class="nw">Enter 開啟</span><span class="nw">Esc 關閉</span></div>
+</div>
+<script src="common.js"></script>
+<script src="search.js"></script>
+</body>
+</html>

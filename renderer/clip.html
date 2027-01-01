@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'">
+<title>剪貼簿紀錄</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+body { padding: 10px; }
+.box { height: 100%; border-radius: var(--r-card); background: rgba(255,255,255,.88); display: flex; flex-direction: column; overflow: hidden; }
+.top { height: 72px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 22px; -webkit-app-region: drag; }
+.top img { width: 44px; height: 44px; border-radius: 50%; }
+.main { flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--line); }
+.left { width: 38%; min-width: 300px; max-width: 420px; flex: none; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; border-right: 1px solid var(--line); }
+.day { font-size: var(--f-small); color: var(--mut); padding: 4px 4px 0; }
+.it { min-height: 62px; border-radius: 16px; background: rgba(255,255,255,.75); border: 1.5px solid var(--glass-b); display: flex; align-items: center; gap: 10px; padding: 8px 12px; cursor: default; }
+.it.sel { background: rgba(47,174,151,.12); border-color: var(--teal); }
+.th { width: 40px; height: 40px; border-radius: 12px; flex: none; display: flex; align-items: center; justify-content: center; background: var(--p); color: var(--t); overflow: hidden; }
+.th img { width: 100%; height: 100%; object-fit: cover; }
+.txt { flex: 1; min-width: 0; }
+.txt .l1 { display: flex; align-items: center; gap: 8px; }
+.txt .l2 { font-size: var(--f-body); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.right { flex: 1; min-width: 0; padding: 20px 26px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; }
+.pv { flex: 1; min-height: 160px; border-radius: var(--r-panel); background: rgba(255,255,255,.7); border: 1.5px solid var(--glass-b); display: flex; align-items: center; justify-content: center; overflow: auto; padding: 14px; }
+.pv img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
+.pv pre { margin: 0; align-self: stretch; width: 100%; white-space: pre-wrap; word-break: break-word; font-family: inherit; font-size: 15px; line-height: 24px; user-select: text; }
+.masked { display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--mut); }
+.masked .ico { width: 30px; height: 30px; color: #b02a2a; }
+.ocr { flex: none; }
+.ocr .card-h { height: 36px; font-size: 14px; }
+.ocr pre { margin: 0; padding: 12px 16px; white-space: pre-wrap; word-break: break-word; font-family: inherit; font-size: 16px; line-height: 26px; max-height: 190px; overflow-y: auto; user-select: text; }
+.acts { display: flex; gap: 10px; justify-content: flex-end; flex: none; }
+.empty { color: var(--mut); text-align: center; padding-top: 30px; font-size: var(--f-sub); }
+.foot { height: 42px; flex: none; display: flex; align-items: center; gap: 18px; padding: 0 22px; border-top: 1px solid var(--line); font-size: var(--f-small); color: var(--mut); }
+.foot .enc { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.foot .ico { width: 14px; height: 14px; color: #b02a2a; }
+</style>
+</head>
+<body>
+<div class="box glass">
+  <div class="top"><img src="img/logo.png" alt=""><span class="title nw">剪貼簿紀錄</span><span class="pill">Alt+V</span></div>
+  <div class="main"><div class="left" id="left"></div><div class="right" id="right"></div></div>
+  <div class="foot"><span class="nw">↑↓ 選擇</span><span class="nw">Enter 貼上</span><span class="nw">Esc 關閉</span><span class="enc nw" id="enc"></span></div>
+</div>
+<script src="common.js"></script>
+<script src="clip.js"></script>
+</body>
+</html>
