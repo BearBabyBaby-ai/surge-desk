@@ -1,9 +1,9 @@
 // 真的用滑鼠拖：快捷列拖曳、記住位置、不重疊、按鈕能點；收檔停止
 const {app,BrowserWindow,Menu,screen,dialog}=require('electron'),fs=require('fs'),path=require('path'),cp=require('child_process'),crypto=require('crypto');
 const {overlap}=require('../lib/layout'),OUT=process.env.OUT;
-const sleep=ms=>new Promise(r=>setTimeout(r,ms));const ok=(c,m,x)=>console.log((c?'PASS ':'FAIL ')+m+(x!==undefined?' | '+JSON.stringify(x):''));
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));const ok=(c,m,x)=>console.log((c?'PASS ':'FAIL ')+m+' t='+((Date.now()-T0)/1000|0)+(x!==undefined?' | '+JSON.stringify(x):''));
 const until=async(f,ms=15000)=>{const t=Date.now();while(Date.now()-t<ms){try{if(await f())return Date.now()-t||1}catch(e){}await sleep(30)}return 0};
-let tray;const B=Menu.buildFromTemplate.bind(Menu);Menu.buildFromTemplate=t=>{if(t.some(i=>i.label==='結束'))tray=t;return B(t)};dialog.showMessageBox=async()=>({response:0});
+const T0=Date.now();let raw=[];let tray;const B=Menu.buildFromTemplate.bind(Menu);Menu.buildFromTemplate=t=>{if(t.some(i=>i.label==='結束'))tray=t;return B(t)};dialog.showMessageBox=async()=>({response:0});
 const file=w=>path.basename(new URL(w.webContents.getURL()||'x:/none').pathname),wins=f=>BrowserWindow.getAllWindows().filter(w=>!w.isDestroyed()&&file(w)===f);
 const cap=()=>wins('capsule.html')[0].getBounds();
 const ps=(f,...a)=>new Promise(r=>cp.execFile('pwsh',['-ExecutionPolicy','Bypass','-File',path.join(__dirname,f),...a],()=>r()));
@@ -11,7 +11,7 @@ function no(m){const a=[...wins('fence.html'),...wins('capsule.html'),...wins('s
 app.whenReady().then(async()=>{try{
  const k=require('koffi'),u=k.load('user32.dll'),SC=u.func('bool __stdcall SetCursorPos(int x,int y)'),ME=u.func('void __stdcall mouse_event(uint f,uint x,uint y,uint d,uintptr e)');
  const to=(x,y)=>{const p=screen.dipToScreenPoint({x:Math.round(x),y:Math.round(y)});SC(p.x,p.y);ME(1,0,0,0,0)};
- const drag=async(x,y,X,Y)=>{to(x,y);await sleep(250);ME(2,0,0,0,0);await sleep(150);for(let i=1;i<=20;i++){to(x+(X-x)*i/20,y+(Y-y)*i/20);await sleep(20)}await sleep(150);ME(4,0,0,0,0);await sleep(1300)};
+ const drag=async(x,y,X,Y)=>{const p=screen.dipToScreenPoint({x:Math.round(x),y:Math.round(y)}),q=screen.dipToScreenPoint({x:Math.round(X),y:Math.round(Y)});raw=[];await new Promise(r=>cp.execFile('node',[path.join(__dirname,'mouse.js'),p.x,p.y,q.x,q.y],(e,o,er)=>{if(er)console.log(er);r()}));await sleep(1200)};
  await until(()=>wins('fence.html').length>=9,25000);await sleep(4000);await ps('shot.ps1',OUT+'\\d0.png');
  const W=screen.getPrimaryDisplay().workArea;
  if(process.env.MODE==='again'){const want=JSON.parse(fs.readFileSync(OUT+'\\cap.json'));const c=cap();ok(Math.abs(c.x-want.x)<=2&&Math.abs(c.y-want.y)<=2,'重開後快捷列還在原處',[want,c]);no('重開後');await ps('shot.ps1',OUT+'\\drag.png');
@@ -28,13 +28,14 @@ app.whenReady().then(async()=>{try{
   await sleep(500);ok(!part().length&&!fs.existsSync(path.join(dst,'大檔.bin')),'沒留下半個檔案');ok(fs.readdirSync(desk).sort().join('|')===before,'桌面原檔都在');
   fs.rmSync(big);await js(w,"document.getElementById('collect').click()");ok(await until(async()=>(await js(w,"document.getElementById('p2').textContent")).startsWith('完成'),40000),'停止後再按能收完');no('收檔後');
   // 收檔途中直接結束
-  const f2=fs.openSync(big,'w');for(let i=0;i<48;i++)fs.writeSync(f2,buf);fs.closeSync(f2);await sleep(500);tray.find(i=>i.label==='收進桌面散檔').click();await until(()=>part().length,20000);app.on('quit',()=>{console.log(part().length?'FAIL 結束後留下半個檔案':'PASS 收檔途中結束也清乾淨')});return app.quit();
+  const f2=fs.openSync(big,'w');for(let i=0;i<48;i++)fs.writeSync(f2,buf);fs.closeSync(f2);await sleep(500);tray.find(i=>i.label==='收進桌面散檔').click();await until(()=>part().length,20000);console.log('開始結束',(Date.now()-T0)/1000|0);app.on('quit',()=>{console.log(part().length?'FAIL 結束後留下半個檔案':'PASS 收檔途中結束也清乾淨')});return app.quit();
  }
+ const cw=wins('capsule.html')[0];cw.on('will-move',(e,b)=>{raw[0]=raw[0]||['will',b.x,b.y]});cw.on('moved',()=>{const b=cw.getBounds();raw.push(['moved',b.x,b.y])});
  const c0=cap();no('開始');
  to(c0.x+c0.width/2-60,c0.y+30);await sleep(200);const chip=await wins('capsule.html')[0].webContents.executeJavaScript("(()=>{const r=document.querySelectorAll('.chip')[1].getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]})()");
  to(c0.x+chip[0],c0.y+chip[1]);await sleep(200);ME(2,0,0,0,0);await sleep(60);ME(4,0,0,0,0);ok(await until(()=>wins('panel.html').some(w=>w.isVisible()),6000),'快捷列按鈕照樣能點');const c1=cap();ok(c1.x===c0.x&&c1.y===c0.y,'點按鈕不會移動');for(const w of wins('panel.html'))w.hide();await sleep(400);
  const spots=[['左下',W.x+10,W.y+W.height-80],['中間',W.x+W.width*0.15,W.y+W.height*0.45],['小工具上',W.x+W.width-c0.width-20,W.y+W.height*0.5],['左上角',W.x+2,W.y+2]];
- for(const[n,x,y]of spots){const c=cap();await drag(c.x+28,c.y+32,x+28,y+32);const d=cap();ok(Math.hypot(d.x-c.x,d.y-c.y)>60,'拖到'+n+'會移動',{from:[c.x,c.y],want:[Math.round(x),Math.round(y)],got:[d.x,d.y]});no('拖到'+n)}
+ for(const[n,x,y]of spots){const c=cap();await drag(c.x+28,c.y+32,x+28,y+32);const d=cap();ok(Math.hypot(d.x-c.x,d.y-c.y)>60,'拖到'+n+'會移動',{from:[c.x,c.y],want:[Math.round(x),Math.round(y)],got:[d.x,d.y],raw});no('拖到'+n)}
  {const c=cap();await drag(c.x+28,c.y+32,W.x+W.width*0.1+28,W.y+W.height-110+32);no('再拖到下方')}
  const f=wins('fence.html')[0],fb=f.getBounds(),c=cap();await drag(fb.x+fb.width-70,fb.y+28,c.x+fb.width-70,Math.max(W.y+28,c.y-20));ok(!overlap(f.getBounds(),cap()),'格子拖到快捷列上會讓開',[f.getBounds(),cap()]);no('格子拖過之後');
  fs.writeFileSync(OUT+'\\cap.json',JSON.stringify(cap()));

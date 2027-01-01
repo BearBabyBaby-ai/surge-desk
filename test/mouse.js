@@ -1,0 +1,5 @@
+// 另開程序操作滑鼠，避免拖曳時主程式的計時器被視窗移動卡住。node mouse.js x y X Y（實際像素）
+const k=require('koffi'),u=k.load('user32.dll');u.func('bool __stdcall SetProcessDPIAware()')();
+const SC=u.func('bool __stdcall SetCursorPos(int x,int y)'),ME=u.func('void __stdcall mouse_event(uint f,uint x,uint y,uint d,uintptr e)'),s=ms=>new Promise(r=>setTimeout(r,ms));
+const [x,y,X,Y]=process.argv.slice(2).map(Number);const to=(a,b)=>{SC(Math.round(a),Math.round(b));ME(1,0,0,0,0)};
+(async()=>{to(x,y);await s(300);ME(2,0,0,0,0);await s(200);for(let i=1;i<=25;i++){to(x+(X-x)*i/25,y+(Y-y)*i/25);await s(25)}await s(300);ME(4,0,0,0,0)})();
