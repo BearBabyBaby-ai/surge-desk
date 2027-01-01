@@ -23,12 +23,19 @@ $('bsort').addEventListener('click', () => sd.invoke('fence:pick', id, 'sort'));
 $('bview').addEventListener('click', () => sd.invoke('fence:pick', id, 'view'));
 
 let seq = 0;
+let items = null, drawn = 0; // 上次讀到的內容、畫到第幾次讀取
 async function load() {
   const my = ++seq;
   const inf = await sd.invoke('fence:info', id);
-  const items = inf && await sd.invoke('fence:items', id);
+  const got = inf && await sd.invoke('fence:items', id);
   if (my !== seq || !inf) return; // 讀取途中又有變動，只畫最新的
-  info = inf;
+  info = inf; items = got;
+  render(my);
+}
+// 換檢視：用手上的內容馬上重畫，不重讀資料夾；剛好在讀取就讓它讀完再畫一次
+sd.on('fence:view', (v) => { if (!info) return; info.view = v; const reading = drawn !== seq; if (items) render(seq); if (reading) load(); });
+function render(my) {
+  drawn = my;
   $('fence').className = 'fence card cat-' + info.color + (info.min ? ' mini' : '');
   const mm = $('mm');
   mm.innerHTML = info.min ? ICON.max : ICON.min;
