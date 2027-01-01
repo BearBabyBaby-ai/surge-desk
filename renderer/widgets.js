@@ -1,20 +1,20 @@
-// 小工具：待辦、天氣、音樂播放、隨記、農曆節氣（full＝小工具面板，compact＝桌面常駐）
+// 小工具：待辦、天氣、音樂播放、隨記、月曆（full＝小工具面板，compact＝桌面常駐，pop＝功能列叫出的音樂視窗）
 'use strict';
 const W_META = {
   todo: { name: '待辦', cat: 'l' },
   weather: { name: '天氣', cat: 'c' },
   music: { name: '音樂播放', cat: 'p' },
   memo: { name: '隨記', cat: 'b' },
-  lunar: { name: '農曆節氣', cat: 'y' }
+  lunar: { name: '月曆', cat: 'y' }
 };
 
 function widgetCard(key, mode, pins) {
   const m = W_META[key];
   const title = h('span', { class: 'nw wt' }, m.name);
   const head = h('div', { class: 'card-h' }, title);
-  if (mode === 'full') {
+  if (mode === 'full' && key !== 'music') {
     const on = pins.includes(key);
-    const b = h('button', { class: 'pinbtn nw' + (on ? ' on' : ''), title: '常用的小工具放在膠囊條與桌面側邊', html: ICON.pin + (on ? '在膠囊條' : '放在膠囊條') });
+    const b = h('button', { class: 'pinbtn nw' + (on ? ' on' : ''), title: '放在桌面右側', html: ICON.pin + (on ? '在桌面右側' : '放在桌面右側') });
     b.addEventListener('click', async () => {
       const cur = await sd.invoke('store:get', 'pins', ['todo', 'weather', 'music', 'memo', 'lunar']);
       const next = cur.includes(key) ? cur.filter((x) => x !== key) : Object.keys(W_META).filter((k) => cur.includes(k) || k === key);
@@ -141,15 +141,34 @@ async function renderMusic(c, mode) {
     empty
   );
   bar.addEventListener('click', (e) => { const r = bar.getBoundingClientRect(); sd.invoke('music:cmd', { op: 'seek', ratio: (e.clientX - r.left) / r.width }); });
-  if (mode === 'full') {
-    const fb = h('button', { class: 'btn sm mfolder' }, '選擇音樂資料夾');
-    fb.addEventListener('click', () => sd.invoke('music:folder'));
-    c.body.append(fb);
-  }
+  const LOOP = { all: '循環全部', one: '單曲循環', off: '不循環' };
+  const loop = h('button', { class: 'btn sm', title: '按一下切換循環方式' });
+  const drawLoop = async () => { loop.textContent = LOOP[loop.dataset.v = await sd.invoke('store:get', 'musicLoop', 'all')]; };
+  loop.addEventListener('click', () => { const k = Object.keys(LOOP); sd.invoke('store:set', 'musicLoop', k[(k.indexOf(loop.dataset.v) + 1) % k.length]); });
+  sd.on('store:changed', (k) => { if (k === 'musicLoop') drawLoop(); });
+  drawLoop();
+  const listHead = h('div', { class: 'mlh mut' }), listBox = h('div', { class: 'mlist' });
+  // 小工具裡平常不顯示歌單，按「歌單」才展開
+  const fold = (on) => { listHead.classList.toggle('hide', !on); listBox.classList.toggle('hide', !on); };
+  const listBtn = mode === 'full' && h('button', { class: 'btn sm', 'aria-expanded': 'false', onclick: (e) => { const on = listBox.classList.contains('hide'); fold(on); e.currentTarget.setAttribute('aria-expanded', String(on)); } }, '歌單');
+  fold(mode !== 'full');
+  c.body.append(h('div', { class: 'mtools' },
+    h('button', { class: 'btn sm', onclick: () => sd.invoke('music:open') }, '開啟檔案'),
+    h('button', { class: 'btn sm', onclick: () => sd.invoke('music:folder') }, '開啟資料夾'), loop, listBtn), listHead, listBox);
+  let nowFile = null;
+  const mark = () => listBox.querySelectorAll('.mrow').forEach((r) => r.classList.toggle('on', r.dataset.f === nowFile));
+  const drawList = (tracks) => {
+    listHead.textContent = `歌單　${tracks.length} 首`;
+    listBox.replaceChildren(...tracks.map((t) => h('div', { class: 'mrow', 'data-f': t.file, title: t.file, onclick: () => sd.invoke('music:cmd', { op: 'play', file: t.file }) },
+      h('span', { class: 'mn' }, t.title), h('span', { class: 'mut small ma' }, t.artist || ''),
+      h('button', { class: 'tdel', 'aria-label': '移出歌單', title: '移出歌單（檔案不動）', html: ICON.x, onclick: (e) => { e.stopPropagation(); sd.invoke('music:remove', t.file); } }))));
+    mark();
+  };
   const show = (st) => {
     const t = st.track;
-    const list = st.count;
-    empty.classList.toggle('hide', !!t || list !== 0);
+    empty.classList.toggle('hide', st.count !== 0 && !st.err);
+    empty.textContent = st.err ? '這首無法播放' : '還沒有歌曲，按「開啟檔案」或「開啟資料夾」';
+    nowFile = t ? t.file : null; mark();
     t1.textContent = t ? t.title : '尚未播放';
     t2.textContent = t ? (t.lyricist ? '作詞 ' + t.lyricist : t.artist) : '';
     cover.textContent = t ? t.title.slice(0, 2) : '';
@@ -157,8 +176,9 @@ async function renderMusic(c, mode) {
     cur.textContent = mm(st.cur); dur.textContent = mm(st.dur);
     bPlay.innerHTML = st.playing ? ICON.pause : ICON.play;
   };
-  const refresh = async () => { const st = await sd.invoke('music:state'); const l = await sd.invoke('music:list'); show({ ...st, count: l.tracks.length }); };
-  sd.on('music:state', async (st) => { const l = await sd.invoke('music:list'); show({ ...st, count: l.tracks.length }); });
+  let count = 0;
+  const refresh = async () => { const st = await sd.invoke('music:state'), l = await sd.invoke('music:list'); count = l.tracks.length; drawList(l.tracks); show({ ...st, count }); };
+  sd.on('music:state', (st) => show({ ...st, count }));
   sd.on('music:tracks', refresh);
   refresh();
 }
@@ -174,34 +194,35 @@ async function renderMemo(c) {
   c.body.append(ta);
 }
 
-// ───── 農曆節氣 ─────
-async function renderLunar(c, mode) {
+// ───── 月曆（只有生日和節慶）─────
+async function renderCalendar(c) {
+  let now = new Date(), y = now.getFullYear(), m = now.getMonth() + 1, pick = 0, seq = 0;
+  const arrow = (t, label, n) => h('button', { class: 'cnav', 'aria-label': label, title: label, onclick: () => { const d = new Date(y, m - 1 + n, 1); y = d.getFullYear(); m = d.getMonth() + 1; pick = 0; draw(); } }, t);
+  const back = h('button', { class: 'cnav ctoday', onclick: () => { y = now.getFullYear(); m = now.getMonth() + 1; pick = 0; draw(); } }, '今天');
+  c.head.append(h('div', { class: 'cnavs' }, arrow('‹', '上個月', -1), back, arrow('›', '下個月', 1)));
   const draw = async () => {
-    const t = await sd.invoke('lunar:today');
-    c.body.innerHTML = '';
-    const top = h('div', { class: 'ltop' },
-      h('div', null, h('div', { class: 'lbig nw' }, `${t.ganzhi} ${t.lunar}`), h('div', { class: 'mut nw small' }, `${t.date} ${t.week}${t.todayJieqi ? '　今天' + t.todayJieqi : ''}`)));
-    if (mode !== 'full' && t.next) top.append(h('div', { class: 'lnext' }, h('div', { class: 'mut nw small' }, '下個節氣'), h('span', { class: 'pill' }, `${t.next.name} ${t.next.date}・${t.next.days} 天後`)));
-    c.body.append(top);
-    if (mode === 'full') {
-      const now = new Date();
-      const m = await sd.invoke('lunar:month', now.getFullYear(), now.getMonth() + 1);
-      const grid = h('div', { class: 'lgrid' });
-      for (const w of '日一二三四五六') grid.append(h('div', { class: 'lwk' }, w));
-      for (let i = 0; i < m.lead; i++) grid.append(h('div'));
-      for (const d of m.cells) {
-        const today = d.d === now.getDate();
-        grid.append(h('div', { class: 'lcell' + (today ? ' today' : d.jieqi ? ' jq' : '') }, h('span', { class: 'ld' }, String(d.d)), h('span', { class: 'll' }, d.label)));
-      }
-      const chips = h('div', { class: 'lchips' });
-      if (t.prev) chips.append(h('span', { class: 'lchip' }, `${t.prev.name} ${t.prev.date}`));
-      if (t.next) chips.append(h('span', { class: 'pill' }, `${t.next.name} ${t.next.date}・${t.next.days} 天後`));
-      c.body.append(h('div', { class: 'mut nw small lmon' }, `${m.y}/${pad2(m.m)}`), grid, chips);
+    const my = ++seq, r = await sd.invoke('lunar:month', y, m);
+    if (my !== seq) return;
+    c.title.textContent = `${y} 年 ${m} 月`;
+    const grid = h('div', { class: 'lgrid' });
+    for (const w of '日一二三四五六') grid.append(h('div', { class: 'lwk' }, w));
+    for (let i = 0; i < r.lead; i++) grid.append(h('div'));
+    for (const d of r.cells) {
+      const it = d.items[0], today = d.d === now.getDate() && m === now.getMonth() + 1 && y === now.getFullYear();
+      const cell = h('button', { class: 'lcell' + (it ? ' ' + it.kind : '') + (today ? ' today' : '') + (pick === d.d ? ' pick' : ''), title: d.items.map((x) => x.name).join('、') || null },
+        h('span', { class: 'ld' }, String(d.d)), it && h('span', { class: 'll' + (it.name.length > 4 ? ' long' : '') }, it.name));
+      cell.addEventListener('click', () => { pick = pick === d.d ? 0 : d.d; draw(); });
+      grid.append(cell);
     }
+    const sel = pick && r.cells[pick - 1];
+    const list = sel ? sel.items.map((x) => ({ ...x, t: `${pad2(m)}/${pad2(sel.d)}` })) : r.next.map((x) => ({ ...x, t: x.date, n: x.days ? x.days + ' 天後' : '今天' }));
+    const rows = h('div', { class: 'cnext' }, list.map((x) => h('div', { class: 'crow ' + x.kind }, h('span', { class: 'nw' }, x.t), h('span', { class: 'cn' }, x.name), h('span', { class: 'nw small' }, x.n || ''))));
+    if (!list.length) rows.append(h('div', { class: 'mut small' }, `${pad2(m)}/${pad2(pick)} 沒有生日或節慶`));
+    c.body.replaceChildren(grid, rows);
   };
   draw();
-  // 過午夜重畫
-  setInterval(() => { const d = new Date(); if (d.getHours() === 0 && d.getMinutes() === 0) draw(); }, 60000);
+  sd.on('cal:changed', draw); // 雲端資料有增減
+  setInterval(() => { const d = new Date(); if (d.toDateString() === now.toDateString()) return; now = d; y = d.getFullYear(); m = d.getMonth() + 1; pick = 0; draw(); }, 30000); // 換日
 }
 
-const RENDER_W = { todo: renderTodo, weather: renderWeather, music: renderMusic, memo: renderMemo, lunar: renderLunar };
+const RENDER_W = { todo: renderTodo, weather: renderWeather, music: renderMusic, memo: renderMemo, lunar: renderCalendar };

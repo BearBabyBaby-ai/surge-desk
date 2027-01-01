@@ -1,5 +1,5 @@
 'use strict';
-const ORDER = ['lunar', 'weather', 'todo', 'music', 'memo'];
+const ORDER = ['lunar', 'weather', 'todo', 'memo'];
 async function build() {
   const pins = await sd.invoke('store:get', 'pins', ['todo', 'weather', 'music', 'memo', 'lunar']);
   const list = document.getElementById('list');
