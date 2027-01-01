@@ -83,10 +83,20 @@ function fenceSize() {
   return { w: Math.round(clamp(a.width * 0.19, 260, 400)), h: Math.round(clamp((a.height - 110) / 2 - 16, 230, 440)) };
 }
 
-// 格子可用範圍：避開上方膠囊條與右側常駐小工具
+// 格子可用範圍：避開膠囊條（看它實際位置）與右側常駐小工具
 function fenceArea() {
   const a = wa();
-  return { x: a.x + 24, y: a.y + 84, width: a.width - sideWidth() - 80, height: a.height - 100 };
+  const all = { x: a.x + 24, y: a.y + 16, width: a.width - sideWidth() - 80, height: a.height - 32 };
+  const c = capSpot;
+  if (!c || !layout.overlap(c, all)) return all;
+  const right = all.x + all.width, bottom = all.y + all.height, g = 6;
+  const parts = [ // 膠囊條放在哪裡，就用它旁邊最大的那一塊
+    { ...all, y: c.y + c.height + g, height: bottom - c.y - c.height - g },
+    { ...all, height: c.y - g - all.y },
+    { ...all, width: c.x - g - all.x },
+    { ...all, x: c.x + c.width + g, width: right - c.x - c.width - g }
+  ];
+  return parts.reduce((x, y) => (Math.min(y.width, y.height) > 0 && y.width * y.height > x.width * x.height ? y : x));
 }
 const MIN_FENCE = { w: 160, h: 120 }; // 自動排列時最小縮到這樣
 const MIN_DRAG = { w: 220, h: 160 }; // 手動縮放的最小尺寸
@@ -107,8 +117,10 @@ function needH(f, w) {
   return 82 + Math.max(1, Math.ceil(itemsOf(f.cat).length / cols)) * 92;
 }
 function cells(fences) {
-  const a = fenceArea();
-  return layout.pack(fences.map((f) => (w) => needH(f, w)), a, 207, 400, MIN_FENCE.h, 10) || layout.grid(fences.length, a, fenceSize(), MIN_FENCE, 16);
+  const fit = () => { const a = fenceArea(); return layout.pack(fences.map((f) => (w) => needH(f, w)), a, 207, 400, MIN_FENCE.h, 10) || layout.grid(fences.length, a, fenceSize(), MIN_FENCE, 16); };
+  let c = fit();
+  if (!c && store.get('capR')) { store.set('capR', null); placeCapsule(); c = fit(); } // 膠囊條擋到格子排不下，就讓它回上方中間
+  return c;
 }
 
 // 不能壓到的框框：其他格子、上方膠囊條、右側常駐小工具
@@ -119,7 +131,7 @@ function obstacles(exceptId) {
 }
 function bars() {
   const out = [];
-  if (capsuleWin && !capsuleWin.isDestroyed()) out.push(capsuleWin.getBounds());
+  if (capSpot) out.push(capSpot);
   const side = sideBounds();
   if (side) out.push(side);
   return out;
@@ -470,37 +482,77 @@ function rearrange() {
 }
 
 // 桌面散檔收納
-let collecting = false;
-async function startCollect(id) {
-  if (collecting) return;
+let collecting = false, collectStop = null, collectRun = null;
+function startCollect(id) { if (!collecting) collectRun = runCollect(id); return collectRun; }
+const stopCollect = () => { if (collectStop) collectStop.abort(); };
+async function runCollect(id) {
   const fences = store.get('fences', []);
   let f = fences.find((x) => x.id === id) || fences.find((x) => x.collect);
   if (!f) { f = { id: uid(), ...scatter() }; addAndPlace(fences, [f]); }
   collecting = true;
+  const ac = collectStop = new AbortController();
+  refreshTray();
   const win = fenceWins.get(f.id);
   const desk = app.getPath('desktop');
   const exclude = [f.folder.toLowerCase()];
   try {
-    const st = await collect(desk, f.folder, exclude, (p) => { if (win && !win.isDestroyed()) win.webContents.send('collect:progress', p); });
-    if (win && !win.isDestroyed()) win.webContents.send('fence:changed');
+    const st = await collect(desk, f.folder, exclude, (p) => { if (win && !win.isDestroyed()) win.webContents.send('collect:progress', p); }, ac.signal);
     return st;
   } catch (e) {
     if (win && !win.isDestroyed()) win.webContents.send('collect:progress', { phase: 'error', message: String(e.message || e) });
-  } finally { collecting = false; }
+  } finally {
+    collecting = false; collectStop = null;
+    if (!quitting) refreshTray();
+    if (win && !win.isDestroyed()) win.webContents.send('fence:changed');
+  }
 }
 
 // ───── 膠囊條、常駐小工具、小工具面板 ─────
 function pins() { return store.get('pins', ['todo', 'weather', 'music', 'memo', 'lunar']); }
 function sideWidth() { return pins().length ? Math.round(clamp(wa().width * 0.22, 300, 420)) : 0; }
 
+// 膠囊條：預設在上方中間，可自由拖曳，位置記在 capR（中心點佔螢幕的比例）
+let capSpot = null, capW = 640;
 function placeCapsule(width) {
   if (!capsuleWin || capsuleWin.isDestroyed()) return;
+  if (width) capW = width;
+  const a = wa(), r = store.get('capR');
+  const at = (w) => (r ? { x: Math.round(a.x + r.x * a.width - w / 2), y: Math.round(a.y + r.y * a.height), width: w, height: 68 } : { x: Math.round(a.x + (a.width - w) / 2), y: a.y + 10, width: w, height: 68 });
+  const s = r ? areaOf(at(capW)) : a;
+  const b = at(Math.round(clamp(capW, 200, s.width - 40)));
+  const side = sideBounds();
+  putCapsule((r && layout.nearestFree(b, side ? [side] : [], s)) || { ...b, x: clamp(b.x, s.x, s.x + s.width - b.width), y: clamp(b.y, s.y, s.y + s.height - b.height) });
+}
+function putCapsule(b) {
+  capSpot = b;
+  const c = capsuleWin.getBounds();
+  if (c.x !== b.x || c.y !== b.y || c.width !== b.width || c.height !== b.height) capsuleWin.setBounds(b);
+}
+// 拖曳中：跟著滑鼠走（ox、oy 是按下的位置）
+function dragCapsule(ox, oy) {
+  if (!capsuleWin || capsuleWin.isDestroyed() || !capSpot) return;
+  const c = screen.getCursorScreenPoint();
+  capsuleWin.setBounds({ x: Math.round(c.x - ox), y: Math.round(c.y - oy), width: capSpot.width, height: capSpot.height });
+}
+// 拖曳放開後：附近有空位就靠過去；沒有就留在放開的地方，由格子讓開。不會壓到小工具或格子
+function settleCapsule() {
+  if (!capsuleWin || capsuleWin.isDestroyed() || !capSpot) return;
+  const now = capsuleWin.getBounds();
+  const b = { x: now.x, y: now.y, width: capSpot.width, height: capSpot.height };
+  const s = areaOf(now), side = sideBounds(), sides = side ? [side] : [];
+  const p = layout.nearestFree(b, [...sides, ...[...fenceWins.values()].filter((w) => !w.isDestroyed()).map((w) => w.getBounds())], s);
+  const near = p && Math.hypot(p.x - b.x, p.y - b.y) <= 120;
+  const to = near ? p : layout.nearestFree(b, sides, s);
+  if (!to) { putCapsule(capSpot); return; }
   const a = wa();
-  const w = Math.round(clamp(width || capsuleWin.getBounds().width, 200, a.width - 40));
-  capsuleWin.setBounds({ x: Math.round(a.x + (a.width - w) / 2), y: a.y + 10, width: w, height: 68 });
+  store.set('capR', { x: (to.x + to.width / 2 - a.x) / a.width, y: (to.y - a.y) / a.height });
+  putCapsule(to);
+  layoutFences();
 }
 function createCapsule() {
   capsuleWin = baseWin({ width: 640, height: 68 });
+  placeCapsule();
+  capsuleWin.on('system-context-menu', (e) => e.preventDefault());
   capsuleWin.loadFile(page('capsule.html'));
   capsuleWin.once('ready-to-show', () => { placeCapsule(); capsuleWin.showInactive(); win32.pinToDesktop(capsuleWin); });
 }
@@ -739,7 +791,7 @@ function buildTray() {
     { label: '一鍵收納（桌面同類型放同一格）', click: tidy },
     { label: '新增收納格子…', click: addFence },
     { label: '顯示桌面原本圖示', type: 'checkbox', checked: !store.get('iconsHide', true), click: (m) => toggleIcons(!m.checked) },
-    { label: '收進桌面散檔', click: () => startCollect() },
+    collecting ? { label: '停止收進桌面散檔', click: stopCollect } : { label: '收進桌面散檔', click: () => startCollect() },
     { label: '重新排列格子', click: rearrange },
     { type: 'separator' },
     { label: '開機自動啟動', type: 'checkbox', checked: store.get('autostart', true), click: (m) => { store.set('autostart', m.checked); applyAutostart(); } },
@@ -801,6 +853,7 @@ handle('fence:resize', (e, id, b) => {
 });
 handle('fence:bounds', (e) => BrowserWindow.fromWebContents(e.sender).getBounds());
 handle('collect:start', (e, id) => startCollect(id));
+handle('collect:stop', stopCollect);
 
 handle('store:get', (e, key, def) => store.get(key, def));
 handle('store:set', (e, key, val) => { store.set(key, val); broadcast('store:changed', key); if (key === 'pins') { placeSide(); layoutFences(); } return true; });
@@ -816,6 +869,8 @@ handle('weather:get', async (e, force) => {
 handle('weather:find', async (e, name) => { try { return await weather.findCity(name); } catch (err) { return []; } });
 
 handle('capsule:width', (e, w) => { placeCapsule(w); layoutFences(); });
+handle('capsule:drag', (e, ox, oy) => dragCapsule(ox, oy));
+handle('capsule:drop', (e, ox, oy) => { dragCapsule(ox, oy); settleCapsule(); });
 handle('panel:toggle', (e, focus) => togglePanel(focus));
 handle('popup:hide', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w) w.hide(); });
 
@@ -892,7 +947,8 @@ app.on('before-quit', (e) => {
   store.flush();
   if (restored) return;
   e.preventDefault(); // 先把桌面圖示還回去，執行緒也收好再結束
-  showIcons(3000).then(() => desktop.close(2000)).finally(() => { restored = true; app.quit(); });
+  stopCollect(); // 正在收檔就停下來，把複製到一半的清掉
+  Promise.race([collectRun, new Promise((ok) => setTimeout(ok, 2000))]).catch(() => {}).then(() => showIcons(3000)).then(() => desktop.close(2000)).finally(() => { restored = true; app.quit(); });
 });
 app.on('will-quit', () => { globalShortcut.unregisterAll(); U.installNow(false); }); // 已下載好新版就在結束時安裝
 

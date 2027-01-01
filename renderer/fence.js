@@ -19,9 +19,9 @@ async function load() {
   const head = $('head');
   head.querySelectorAll('.btn').forEach((b) => b.remove());
   if (info.collect) {
-    const b = h('button', { class: 'btn', onclick: () => sd.invoke('collect:start', id) }, '收進散檔');
-    b.title = '把桌面上的檔案複製到這裡並逐一核對，原檔不刪';
+    const b = h('button', { class: 'btn', id: 'collect', onclick: () => sd.invoke(running ? 'collect:stop' : 'collect:start', id) });
     head.append(b);
+    setRunning(info.collecting);
   }
   const body = $('body');
   body.innerHTML = '';
@@ -56,14 +56,23 @@ sd.on('fence:rename', () => {
   inp.addEventListener('blur', () => done(true));
 });
 
+let running = false;
+function setRunning(on) { // 收檔時按鈕變成「停止」
+  running = !!on;
+  const b = $('collect');
+  if (!b) return;
+  b.textContent = running ? '停止' : '收進散檔';
+  b.title = running ? '停止收檔，已收好的保留，桌面原檔不動' : '把桌面上的檔案複製到這裡並逐一核對，原檔不刪';
+}
 sd.on('collect:progress', (p) => {
+  setRunning(p.phase === 'copy' || p.phase === 'verify');
   const box = $('prog');
   box.classList.remove('hide');
   if (p.phase === 'error') { $('p1').textContent = '收納失敗'; $('p2').textContent = p.message; $('p2').className = 'nw bad'; return; }
   $('p1').textContent = `複製 ${p.copied}/${p.total}　核對 ${p.verified}/${p.total}`;
   const pct = p.total ? ((p.copied + p.verified) / (p.total * 2)) * 100 : 100;
   $('pbar').style.width = pct + '%';
-  if (p.phase === 'done') {
+  if (p.phase === 'stopped') { $('p2').textContent = `已停止・收好 ${p.done} 個`; $('p2').className = 'nw mut'; } else if (p.phase === 'done') {
     if (p.failed && p.failed.length) { $('p2').textContent = `${p.failed.length} 個沒收好・原檔未刪`; $('p2').className = 'nw bad'; }
     else { $('p2').textContent = '完成・原檔未刪'; $('p2').className = 'nw ok'; }
   } else { $('p2').textContent = p.phase === 'copy' ? '複製中' : '核對中'; $('p2').className = 'nw mut'; }
