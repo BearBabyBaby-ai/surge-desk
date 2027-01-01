@@ -72,6 +72,7 @@ jobs:
       - shell: pwsh
         env: { PYTHONUTF8: '1' }
         run: |
+          $ErrorActionPreference='Continue'
           $m='${{ matrix.m }}'.Split(' ')
           ./test/res.ps1 $m[0] $m[1]
           pwsh -ExecutionPolicy Bypass -File test/seed.ps1
@@ -101,11 +102,12 @@ jobs:
       - shell: pwsh
         env: { PYTHONUTF8: '1' }
         run: |
+          $ErrorActionPreference='Continue'
           pwsh -ExecutionPolicy Bypass -File test/seed.ps1; mkdir out|Out-Null
           function find(){ Get-ChildItem "$env:LOCALAPPDATA\Programs","$env:ProgramFiles" -Recurse -Filter SurgeDesk.exe -ErrorAction SilentlyContinue | Select -First 1 }
           function wait($want){ 1..25|%{ $s=(node test/state.js|Out-String); if($s -match "`"hidden`":$want"){return}; Start-Sleep 1 } }
           "--- 先裝 1.0.3"
-          $o=Get-ChildItem download -Filter *1.0.3.exe; Copy-Item $o.FullName old.exe; try{Start-Process "$pwd\old.exe" '/S' -Wait -ErrorAction Stop}catch{"$_"}; "exit $LASTEXITCODE"; Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall','HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Get-ItemProperty | ? DisplayName -like '*Surge*' | Select DisplayName,UninstallString | Format-List; Get-ChildItem "$env:LOCALAPPDATA\Programs" | Select -Expand FullName; $e=find; $e.FullName
+          $o=Get-ChildItem download -Filter *1.0.3.exe; Copy-Item $o.FullName old.exe; try{Start-Process "$pwd\old.exe" '/S' -Wait -ErrorAction Stop}catch{"$_"}; "exit $LASTEXITCODE"; Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall','HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Get-ItemProperty | ? DisplayName -like '*Surge*' | Select DisplayName,UninstallString | Format-List; Get-ChildItem "$env:LOCALAPPDATA\Programs" | Select -Expand FullName; 1..60|%{ if(!(find)){Start-Sleep 1} }; $e=find; $e.FullName
           Start-Process $e.FullName; Start-Sleep 12
           "--- 自動更新成新版"
           function gone($f,$t){ 1..40|%{ if(!(Test-Path -LiteralPath $f)){"PASS $t"; return 1}; Start-Sleep 1 } | Select -First 1; if(Test-Path -LiteralPath $f){"FAIL $t"} }
