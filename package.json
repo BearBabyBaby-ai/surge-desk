@@ -1,8 +1,8 @@
 {
   "name": "surge-desk",
   "productName": "Surge 桌面",
-  "version": "1.0.1",
-  "deskNative": 1,
+  "version": "1.0.2",
+  "deskNative": 2,
   "description": "Surge 桌面：桌面收納格子、全磁碟搜尋、剪貼簿、桌面小工具",
   "main": "main.js",
   "author": "BearBabyBaby-ai",
@@ -55,7 +55,8 @@
       "allowToChangeInstallationDirectory": true,
       "installerIcon": "build/installer.ico",
       "uninstallerIcon": "build/icon.ico",
-      "shortcutName": "Surge 桌面"
+      "shortcutName": "Surge 桌面",
+      "include": "build/installer.nsh"
     },
     "asar": false
   }

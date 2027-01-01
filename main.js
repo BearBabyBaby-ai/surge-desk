@@ -3,6 +3,7 @@
 const { app, BrowserWindow, ipcMain, screen, globalShortcut, Tray, Menu, shell, clipboard, nativeImage, dialog, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const { spawn } = require('child_process');
 const { Worker } = require('worker_threads');
 const Store = require('./lib/store');
 const win32 = require('./lib/win32');
@@ -14,7 +15,18 @@ const ocr = require('./lib/ocr');
 const { collect } = require('./lib/collect');
 const { CATS, categoryOf } = require('./lib/category');
 const layout = require('./lib/layout');
+const desktop = require('./lib/desktop');
 const U = require('./lib/updater');
+
+// 解除安裝時呼叫：桌面圖示如果是我們隱藏的就恢復，然後結束，不開任何視窗
+if (process.argv.includes('--restore-icons')) {
+  setTimeout(() => process.kill(process.pid), 8000);
+  try {
+    const st = new Store(app.getPath('userData'));
+    if (st.get('iconsHiddenByUs')) { require('./lib/shellview').setHidden(false); st.set('iconsHiddenByUs', false); st.flush(); }
+  } catch (e) { console.error('還原桌面圖示失敗', e); }
+  app.exit(0); process.exit(0);
+}
 
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 
@@ -46,16 +58,24 @@ function baseWin(opts) {
 }
 
 // ───── 收納格子 ─────
-function defaultFences() {
-  const home = app.getPath('home');
-  const list = [
+// 1.0.1 以前自動建立的五個格子，升級時用來認出沒改過的
+function oldDefaults() {
+  return [
     { name: '文件', folder: app.getPath('documents'), color: 'b' },
     { name: '圖片', folder: app.getPath('pictures'), color: 'g' },
     { name: '下載', folder: app.getPath('downloads'), color: 'o' },
-    { name: '音樂', folder: app.getPath('music'), color: 'p' }
-  ].filter((f) => fs.existsSync(f.folder));
-  list.push({ name: '桌面散檔', folder: path.join(home, '桌面散檔'), color: 'r', collect: true });
-  return list.map((f) => ({ id: uid(), ...f }));
+    { name: '音樂', folder: app.getPath('music'), color: 'p' },
+    scatter()
+  ];
+}
+const scatter = () => ({ name: '桌面散檔', folder: path.join(app.getPath('home'), '桌面散檔'), color: 'r', collect: true });
+// 升級一次：沒改過的預設格子只從畫面移除（資料夾和檔案不動），改過或自己新增的保留；分類格子重新整理
+function migrate() {
+  if (store.get('deskV2')) return;
+  const same = (a, b) => path.resolve(a || '').toLowerCase() === path.resolve(b || '').toLowerCase();
+  const old = oldDefaults();
+  store.set('fences', store.get('fences', []).filter((f) => !f.cat && !old.some((o) => o.name === f.name && o.color === f.color && same(o.folder, f.folder))));
+  store.set('deskV2', true);
 }
 
 function fenceSize() {
@@ -77,8 +97,18 @@ function setR(f, b) {
 }
 
 function arrange(fences) {
-  const cells = layout.grid(fences.length, fenceArea(), fenceSize(), MIN_FENCE, 16);
-  fences.forEach((f, i) => setR(f, cells[i]));
+  const c = cells(fences);
+  fences.forEach((f, i) => setR(f, c[i]));
+}
+// 分類格子依項目多寡決定高度；寬高都照目前螢幕算
+function needH(f, w) {
+  if (!f.cat) return fenceSize().h;
+  const cols = Math.max(1, Math.floor((w - 32) / 88)); // 對應 fence.html 的圖示大小與間距
+  return 82 + Math.max(1, Math.ceil(itemsOf(f.cat).length / cols)) * 92;
+}
+function cells(fences) {
+  const a = fenceArea();
+  return layout.pack(fences.map((f) => (w) => needH(f, w)), a, 210, 400, MIN_FENCE.h, 12) || layout.grid(fences.length, a, fenceSize(), MIN_FENCE, 16);
 }
 
 // 不能壓到的框框：其他格子、上方膠囊條、右側常駐小工具
@@ -102,8 +132,8 @@ function resolved(fences) {
     const b = boundsOf(f);
     const p = layout.nearestFree(b, done, areaOf(b));
     if (!p) {
-      const cells = layout.grid(fences.length, fenceArea(), fenceSize(), MIN_FENCE, 16);
-      return new Map(fences.map((x, i) => [x.id, cells[i]]));
+      const c = cells(fences);
+      return new Map(fences.map((x, i) => [x.id, c[i]]));
     }
     done.push(p); m.set(f.id, p);
   }
@@ -114,7 +144,7 @@ function resolved(fences) {
 function placeNew(f, placed) {
   const area = fenceArea(), s = fenceSize();
   for (const k of [1, 0.85, 0.7, 0]) {
-    const width = Math.round(Math.max(MIN_FENCE.w, s.w * k)), height = Math.round(Math.max(MIN_FENCE.h, s.h * k));
+    const width = Math.round(Math.max(MIN_FENCE.w, s.w * k)), height = Math.round(Math.max(MIN_FENCE.h, Math.min(s.h, needH(f, width)) * k));
     const p = layout.nearestFree({ x: area.x, y: area.y, width, height }, placed, area);
     if (p) { setR(f, p); placed.push(p); return true; }
   }
@@ -157,27 +187,19 @@ function settle(id) {
   saveBounds(id, p);
 }
 
-// 分類格子看的是桌面（自己的桌面＋所有使用者共用的桌面），一般格子看對應資料夾
-function foldersOf(f) {
-  if (!f.cat) return [f.folder];
-  const list = [app.getPath('desktop')];
-  const pub = process.env.PUBLIC && path.join(process.env.PUBLIC, 'Desktop');
-  if (pub && fs.existsSync(pub)) list.push(pub);
-  return list;
-}
-
 const watchers = new Map();
 function watchFence(f) {
   unwatchFence(f.id);
+  if (f.cat) return; // 分類格子由 refreshDesk 統一更新
   const list = [];
   let t = null;
   const changed = () => {
     clearTimeout(t);
     t = setTimeout(() => { const win = fenceWins.get(f.id); if (win && !win.isDestroyed()) win.webContents.send('fence:changed'); }, 400);
   };
-  for (const dir of foldersOf(f)) {
+  for (const dir of [f.folder]) {
     try {
-      if (!f.cat) fs.mkdirSync(dir, { recursive: true });
+      fs.mkdirSync(dir, { recursive: true });
       const w = fs.watch(dir, changed);
       w.on('error', () => {});
       list.push(w);
@@ -195,7 +217,9 @@ function createFence(f, b) {
   let mt = null;
   win.on('moved', () => { clearTimeout(mt); mt = setTimeout(() => settle(f.id), 200); });
   win.on('system-context-menu', (e) => { e.preventDefault(); fenceMenu(win, f.id); });
-  win.on('closed', () => { clearTimeout(mt); fenceWins.delete(f.id); spot.delete(f.id); unwatchFence(f.id); });
+  win.on('close', (e) => { if (f.cat && !quitting && !dropping.has(f.id)) e.preventDefault(); }); // 桌面圖示在裡面，不讓 Alt+F4 關掉
+  win.webContents.on('render-process-gone', () => { shown.delete(f.id); showIcons(); if (!quitting) setTimeout(() => { if (!win.isDestroyed()) win.reload(); }, 1000); });
+  win.on('closed', () => { shown.delete(f.id); dropping.delete(f.id); clearTimeout(mt); if (fenceWins.get(f.id) !== win) return; fenceWins.delete(f.id); spot.delete(f.id); unwatchFence(f.id); });
   fenceWins.set(f.id, win);
   watchFence(f);
 }
@@ -210,20 +234,24 @@ function layoutAll() {
 }
 
 function iconCache() { if (!iconCache.m) iconCache.m = new Map(); return iconCache.m; }
+const FOLDER_ICON = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path d="M4 12a4 4 0 0 1 4-4h11l5 5h16a4 4 0 0 1 4 4v19a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z" fill="#f2b632"/><path d="M4 19h40v17a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z" fill="#ffd66b"/></svg>').toString('base64');
 async function fileIcon(p, large) {
+  const sys = p.startsWith('::');
   const ext = path.extname(p).toLowerCase();
   let isDir = false;
-  try { isDir = fs.statSync(p).isDirectory(); } catch (e) {}
-  const perFile = ['.exe', '.lnk', '.ico', '.url', '.appref-ms'].includes(ext);
-  const key = (large ? 'L' : 'N') + (isDir ? '<dir>' : perFile ? p : ext);
+  if (!sys) try { isDir = (await fs.promises.stat(p)).isDirectory(); } catch (e) {}
+  const perFile = sys || isDir || ['.exe', '.lnk', '.ico', '.url', '.appref-ms'].includes(ext);
+  const key = (large ? 'L' : 'N') + (perFile ? p : ext);
   const c = iconCache();
-  if (c.has(key)) return c.get(key);
-  try {
-    const img = await app.getFileIcon(p, { size: large ? 'large' : 'normal' });
-    const url = img.toDataURL();
-    c.set(key, url);
-    return url;
-  } catch (e) { return null; }
+  if (c.has(key) && !sys) return c.get(key); // 資源回收筒的圖示會變，每次重讀
+  let url = null;
+  if (desktop.ok && (large || isDir || sys)) {
+    try { const i = await desktop.icon(p, 96); url = nativeImage.createFromBitmap(Buffer.from(i.data), { width: i.width, height: i.height }).toDataURL(); } catch (e) {}
+  }
+  if (!url && (isDir || sys)) return FOLDER_ICON; // getFileIcon 對資料夾會給磁碟機圖案，不能用
+  if (!url) { try { url = (await app.getFileIcon(p, { size: large ? 'large' : 'normal' })).toDataURL(); } catch (e) { return null; } }
+  c.set(key, url);
+  return url;
 }
 
 function fenceMenu(win, id) {
@@ -233,15 +261,15 @@ function fenceMenu(win, id) {
   const upd = (fn) => { fn(f); store.set('fences', fences); win.webContents.send('fence:changed'); };
   Menu.buildFromTemplate([
     { label: '重新命名', click: () => win.webContents.send('fence:rename') },
-    { label: '顏色', submenu: COLORS.map((c) => ({ label: COLOR_NAME[c], type: 'radio', checked: f.color === c, click: () => upd((x) => { x.color = c; }) })) },
-    { label: f.cat ? '開啟桌面資料夾' : '開啟對應資料夾', click: () => shell.openPath(f.folder) },
+    { label: '顏色', submenu: COLORS.map((c) => ({ label: COLOR_NAME[c], type: 'radio', checked: f.color === c, click: () => upd((x) => { x.color = c; remember(x); }) })) },
+    { label: f.cat ? '開啟桌面資料夾' : '開啟對應資料夾', click: () => shell.openPath(f.cat ? app.getPath('desktop') : f.folder) },
     { label: '更換對應資料夾…', visible: !f.cat, click: async () => {
       const r = await dialog.showOpenDialog({ properties: ['openDirectory'], defaultPath: f.folder });
       if (!r.canceled && r.filePaths[0]) { upd((x) => { x.folder = r.filePaths[0]; }); watchFence(f); }
     } },
     { type: 'separator' },
     { label: '一鍵收納（桌面同類型放同一格）', click: tidy },
-    { label: '移除這個格子（資料夾和檔案不動）', click: () => {
+    { label: '移除這個格子（資料夾和檔案不動）', visible: !f.cat, click: () => {
       store.set('fences', fences.filter((x) => x.id !== id));
       win.close();
     } }
@@ -257,10 +285,15 @@ async function addFence() {
   addAndPlace(fences, [f]);
 }
 
-// 把新格子放進空位；空位不夠就全部重新排列
+// 把新格子放進空位，原有的格子不動；空位不夠、或原本一格都沒有，就全部重新排列
 function addAndPlace(fences, added) {
   const placed = [...resolved(fences).values(), ...bars()];
-  const ok = added.every((f) => placeNew(f, placed));
+  const ok = (fences.length || added.every((f) => f.r)) && added.every((f) => {
+    const b = f.r && boundsOf(f), p = b && layout.nearestFree(b, placed, areaOf(b)); // 以前擺過的位置優先
+    if (!p) return placeNew(f, placed);
+    setR(f, p); placed.push(p);
+    return true;
+  });
   fences.push(...added);
   if (!ok) arrange(fences);
   store.set('fences', fences);
@@ -269,40 +302,149 @@ function addAndPlace(fences, added) {
   layoutFences();
 }
 
-// 列出桌面上某一類的項目；不給類別就全部
-const skipName = (n) => /^(desktop\.ini|thumbs\.db)$/i.test(n) || n.startsWith('~$') || n.startsWith('.');
-async function listFolder(f) {
-  const out = [];
-  let okDirs = 0;
-  for (const dir of foldersOf(f)) {
-    let ents = [];
-    try { ents = await fs.promises.readdir(dir, { withFileTypes: true }); okDirs++; } catch (e) { continue; }
-    for (const d of ents) {
-      if (skipName(d.name) || (f.cat && f.cat !== '*' && categoryOf(d.name, d.isDirectory()) !== f.cat)) continue;
-      out.push({ name: d.name, path: path.join(dir, d.name), isDir: d.isDirectory() });
-    }
+// ───── 桌面圖示收進格子 ─────
+// 清單直接跟檔案總管要（桌面真正顯示的項目，含資源回收筒等系統圖示）。檔案留在桌面資料夾，不搬、不刪，
+// 只有確定每個圖示都已經顯示在格子裡，才隱藏桌面原本的圖示。
+const skipName = (n) => /^(desktop\.ini|thumbs\.db)$/i.test(n);
+let desk = null; // { real: 清單來自檔案總管, items }
+const catRev = new Map(), shown = new Map(), dropping = new Set();
+const itemsOf = (cat) => (desk ? desk.items.filter((i) => i.cat === cat) : []);
+
+async function readFolder(dir) {
+  const ents = await fs.promises.readdir(dir, { withFileTypes: true });
+  return ents.filter((d) => !skipName(d.name) && !d.name.startsWith('~$') && !d.name.startsWith('.')).map((d) => ({ name: d.name, path: path.join(dir, d.name), isDir: d.isDirectory() }));
+}
+function deskDirs() {
+  const list = [app.getPath('desktop')];
+  const pub = process.env.PUBLIC && path.join(process.env.PUBLIC, 'Desktop');
+  if (pub && fs.existsSync(pub)) list.push(pub);
+  return list;
+}
+async function readDesk() {
+  let files = null;
+  for (const d of deskDirs()) { try { files = (files || []).concat(await readFolder(d)); } catch (e) {} }
+  if (desktop.ok) {
+    try {
+      let list = await desktop.items();
+      for (let i = 0; i < 4 && !list.length && files && files.length; i++) { await new Promise((ok) => setTimeout(ok, 400)); list = await desktop.items(); }
+      if (!list.length && files && files.length) return null; // 檔案總管正在重新整理，等下一次
+      const items = [];
+      for (const i of list) {
+        if (!i.sys && skipName(path.basename(i.path))) continue;
+        let isDir = i.folder;
+        if (!i.sys) try { isDir = (await fs.promises.stat(i.path)).isDirectory(); } catch (e) { isDir = i.folder && !path.extname(i.path); }
+        items.push({ name: i.name, path: i.path, isDir: isDir && !i.sys, sys: i.sys, cat: i.sys ? 'app' : categoryOf(i.path, isDir) });
+      }
+      return { real: true, items };
+    } catch (e) { console.error('桌面清單', e.message); if (desk && desk.real) return null; }
   }
-  return okDirs ? out : null;
+  return files && { real: false, items: files.map((i) => ({ ...i, sys: false, name: i.isDir ? i.name : i.name.replace(/\.(lnk|url)$/i, ''), cat: categoryOf(i.name, i.isDir) })) };
 }
 
-// 一鍵收納：桌面上同類型的項目放進同一個格子。檔案留在桌面原位，不搬、不刪。
-let tidying = false;
-async function tidy() {
-  if (tidying) return;
-  tidying = true;
+function remember(f) {
+  if (!f.cat) return;
+  const m = store.get('catMemo', {});
+  m[f.cat] = { name: f.name, color: f.color, r: f.r };
+  store.set('catMemo', m);
+}
+// 依桌面現況增減分類格子：新類型自動多一格，空的收掉（名稱、顏色、位置會記住）
+function syncFences() {
+  const have = new Set(desk.items.map((i) => i.cat));
+  const all = store.get('fences', []);
+  const fences = all.filter((f) => !f.cat || have.has(f.cat));
+  for (const f of all) if (!fences.includes(f)) { remember(f); dropping.add(f.id); const w = fenceWins.get(f.id); if (w && !w.isDestroyed()) w.close(); }
+  const memo = store.get('catMemo', {});
+  const added = CATS.filter((c) => have.has(c.key) && !fences.some((f) => f.cat === c.key))
+    .map((c) => ({ name: '桌面・' + c.name, color: c.color, ...memo[c.key], id: uid(), cat: c.key }));
+  if (added.length) addAndPlace(fences, added);
+  else if (fences.length !== all.length) store.set('fences', fences);
+}
+
+let refreshing = null;
+function refreshDesk() {
+  if (!refreshing) refreshing = doRefresh().catch((e) => console.error('整理桌面', e)).finally(() => { refreshing = null; });
+  return refreshing;
+}
+async function doRefresh() {
+  const d = await readDesk();
+  if (!d || quitting) return;
+  desk = d;
+  const changed = [];
+  for (const c of CATS) {
+    const rev = (d.real ? 'r' : 'f') + itemsOf(c.key).map((i) => i.path + '|' + i.name + '|' + i.isDir).sort().join('\n');
+    if (catRev.get(c.key) !== rev) { catRev.set(c.key, rev); changed.push(c.key); }
+  }
+  syncFences();
+  for (const f of store.get('fences', [])) {
+    const w = fenceWins.get(f.id);
+    if (!w || w.isDestroyed()) createFence(f, resolved(store.get('fences', [])).get(f.id)); // 檔案總管重開時視窗會一起被關掉，補回來
+    else if (f.cat && changed.includes(f.cat)) w.webContents.send('fence:changed');
+  }
+  await hideIcons();
+}
+
+// 每個分類格子都把自己的項目全部顯示出來了
+function allShown() {
+  if (!desk || !desk.real || !desk.items.length) return false;
+  const fences = store.get('fences', []);
+  return CATS.every((c) => {
+    const n = itemsOf(c.key).length;
+    if (!n) return true;
+    const f = fences.find((x) => x.cat === c.key), w = f && fenceWins.get(f.id), s = f && shown.get(f.id);
+    return !!(w && !w.isDestroyed() && w.isVisible() && s && s.rev === catRev.get(c.key) && s.count === n);
+  });
+}
+let shellPid = 0, sawHidden = false; // 這次執行期間確認過已隱藏
+async function hideIcons() {
+  if (quitting || !store.get('iconsHide', true) || !allShown()) return;
+  let st;
+  try { st = await desktop.state(); } catch (e) { return; }
+  shellPid = st.shell;
+  if (st.hidden) sawHidden = true;
+  if (st.hidden || quitting || !allShown()) return; // 已經是隱藏（含使用者自己關的）就不動
+  store.set('iconsHiddenByUs', true); store.flush(); // 先記下來，中途異常結束下次也知道是我們隱藏的
+  try { await desktop.setHidden(true); sawHidden = true; } catch (e) { console.error('隱藏桌面圖示', e.message); }
+  if (quitting) await showIcons();
+}
+// 只恢復我們隱藏的
+async function showIcons(ms) {
+  if (!store.get('iconsHiddenByUs')) return;
+  try { await desktop.setHidden(false, ms); store.set('iconsHiddenByUs', false); store.flush(); } catch (e) { console.error('還原桌面圖示', e.message); }
+}
+let polling = false, tick = 0;
+async function pollDesk() {
+  if (polling || quitting) return;
+  polling = true;
   try {
-    const items = await listFolder({ cat: '*' });
-    if (!items) { dialog.showMessageBox({ type: 'warning', title: 'Surge 桌面', message: '讀不到桌面，沒有收納', buttons: ['知道了'] }); return; }
-    const have = new Set(items.map((i) => categoryOf(i.name, i.isDir)));
-    let fences = store.get('fences', []);
-    for (const f of fences.filter((x) => x.cat && !have.has(x.cat))) { const w = fenceWins.get(f.id); fenceWins.delete(f.id); if (w && !w.isDestroyed()) w.close(); }
-    fences = fences.filter((x) => !x.cat || have.has(x.cat));
-    const added = CATS.filter((c) => have.has(c.key) && !fences.some((f) => f.cat === c.key))
-      .map((c) => ({ id: uid(), name: '桌面・' + c.name, folder: app.getPath('desktop'), color: c.color, cat: c.key }));
-    addAndPlace(fences, added);
-    broadcast('fence:changed');
-    if (!items.length) dialog.showMessageBox({ type: 'info', title: 'Surge 桌面', message: '桌面上沒有可以收納的項目', buttons: ['知道了'] });
-  } finally { tidying = false; }
+    if (desktop.ok && store.get('iconsHiddenByUs')) {
+      const st = await desktop.state().catch(() => null);
+      if (st && !st.hidden && !st.userHidden && st.shell && st.shell === shellPid && sawHidden && store.get('iconsHiddenByUs')) { // 使用者自己從右鍵選單打開，照使用者的
+        store.set('iconsHiddenByUs', false); store.set('iconsHide', false); refreshTray();
+      }
+      if (st && st.shell && st.shell !== shellPid) { shellPid = st.shell; sawHidden = false; for (const w of [...fenceWins.values()]) if (!w.isDestroyed()) win32.ownByDesktop(w); await refreshDesk(); }
+    }
+    if (++tick % 2 === 0) await refreshDesk();
+  } finally { polling = false; }
+}
+function watchDesk() {
+  let t = null;
+  for (const d of deskDirs()) { try { fs.watch(d, () => { clearTimeout(t); t = setTimeout(async () => { await refreshing; refreshDesk(); }, 400); }).on('error', () => {}); } catch (e) {} }
+  setInterval(pollDesk, 5000);
+}
+async function toggleIcons(hide) {
+  store.set('iconsHide', hide);
+  refreshTray();
+  if (hide) { await refreshDesk(); return; }
+  store.set('iconsHiddenByUs', true); // 使用者要求顯示，不管原本是誰隱藏的都打開
+  await showIcons();
+}
+
+// 一鍵收納：重新讀桌面，同類型的圖示收進同一格
+async function tidy() {
+  await refreshDesk();
+  if (!desk) { dialog.showMessageBox({ type: 'warning', title: 'Surge 桌面', message: '讀不到桌面，沒有收納', buttons: ['知道了'] }); return; }
+  if (!desk.items.length) { dialog.showMessageBox({ type: 'info', title: 'Surge 桌面', message: '桌面上沒有可以收納的項目', buttons: ['知道了'] }); return; }
+  await toggleIcons(true);
 }
 
 function rearrange() {
@@ -317,8 +459,8 @@ let collecting = false;
 async function startCollect(id) {
   if (collecting) return;
   const fences = store.get('fences', []);
-  const f = fences.find((x) => x.id === id) || fences.find((x) => x.collect);
-  if (!f) return;
+  let f = fences.find((x) => x.id === id) || fences.find((x) => x.collect);
+  if (!f) { f = { id: uid(), ...scatter() }; addAndPlace(fences, [f]); }
   collecting = true;
   const win = fenceWins.get(f.id);
   const desk = app.getPath('desktop');
@@ -569,24 +711,26 @@ handle('update:apply', () => {
 });
 
 // ───── 系統匣 ─────
+let refreshTray = () => {};
 function buildTray() {
   const img = nativeImage.createFromPath(page('img/logo.png')).resize({ width: 32, height: 32 });
   tray = new Tray(img);
   tray.setToolTip('Surge 桌面');
-  const menu = () => Menu.buildFromTemplate([
+  refreshTray = () => tray.setContextMenu(Menu.buildFromTemplate([
     { label: '全磁碟搜尋（Alt+D）', click: toggleSearch },
     { label: '剪貼簿（Alt+V）', click: toggleClip },
     { label: '小工具（F7）', click: () => togglePanel() },
     { type: 'separator' },
     { label: '一鍵收納（桌面同類型放同一格）', click: tidy },
     { label: '新增收納格子…', click: addFence },
+    { label: '顯示桌面原本圖示', type: 'checkbox', checked: !store.get('iconsHide', true), click: (m) => toggleIcons(!m.checked) },
     { label: '收進桌面散檔', click: () => startCollect() },
     { label: '重新排列格子', click: rearrange },
     { type: 'separator' },
     { label: '開機自動啟動', type: 'checkbox', checked: store.get('autostart', true), click: (m) => { store.set('autostart', m.checked); applyAutostart(); } },
-    { label: '結束', click: () => { quitting = true; app.quit(); } }
-  ]);
-  tray.setContextMenu(menu());
+    { label: '結束', click: () => app.quit() }
+  ]));
+  refreshTray();
   tray.on('click', () => togglePanel());
 }
 function applyAutostart() {
@@ -598,30 +742,38 @@ function applyAutostart() {
 function handle(ch, fn) { ipcMain.handle(ch, (e, ...a) => fn(e, ...a)); }
 handle('fence:info', (e, id) => {
   const f = store.get('fences', []).find((x) => x.id === id);
-  return f ? { ...f, collecting } : null;
+  return f ? { ...f, collecting, rev: f.cat && catRev.get(f.cat) } : null;
 });
 handle('fence:items', async (e, id) => {
   const f = store.get('fences', []).find((x) => x.id === id);
   if (!f) return [];
-  const list = await listFolder(f);
-  if (!list) return { error: '找不到對應資料夾' };
+  let list;
+  try { list = f.cat ? itemsOf(f.cat) : await readFolder(f.folder); } catch (err) { return { error: '找不到對應資料夾' }; }
   const out = [];
   for (const d of list) {
     let st = null;
-    try { st = await fs.promises.stat(d.path); } catch (err) {}
+    if (!d.sys) try { st = await fs.promises.stat(d.path); } catch (err) {}
     out.push({ ...d, size: st ? st.size : 0, mtime: st ? st.mtimeMs : 0 });
   }
-  out.sort((a, b) => (b.isDir - a.isDir) || a.name.localeCompare(b.name, 'zh-Hant', { numeric: true }));
+  out.sort((a, b) => (!!b.sys - !!a.sys) || (b.isDir - a.isDir) || a.name.localeCompare(b.name, 'zh-Hant', { numeric: true }));
   return out;
 });
 handle('file:icon', (e, p, large) => fileIcon(p, large));
-handle('file:open', (e, p) => shell.openPath(p));
+handle('fence:shown', (e, id, rev, count) => { shown.set(id, { rev, count }); return hideIcons(); });
+const openItem = (p) => { if (p.startsWith('::')) spawn('explorer.exe', ['shell:' + p], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref(); else return shell.openPath(p); };
+handle('file:open', (e, p) => openItem(p));
+handle('file:menu', (e, p) => {
+  Menu.buildFromTemplate([
+    { label: '開啟', click: () => openItem(p) },
+    { label: '在檔案總管中顯示', visible: !p.startsWith('::'), click: () => shell.showItemInFolder(p) }
+  ]).popup({ window: BrowserWindow.fromWebContents(e.sender) });
+});
 handle('file:reveal', (e, p) => { shell.showItemInFolder(p); });
 handle('fence:menu', (e, id) => fenceMenu(BrowserWindow.fromWebContents(e.sender), id));
 handle('fence:rename', (e, id, name) => {
   const fences = store.get('fences', []);
   const f = fences.find((x) => x.id === id);
-  if (f && name.trim()) { f.name = name.trim(); store.set('fences', fences); }
+  if (f && name.trim()) { f.name = name.trim(); remember(f); store.set('fences', fences); }
   return true;
 });
 handle('fence:resize', (e, id, b) => {
@@ -689,15 +841,19 @@ handle('player:tracks', () => tracks.map((t) => t.file));
 app.whenReady().then(() => {
   store = new Store(app.getPath('userData'));
   U.init({ dataDir: app.getPath('userData'), bundled: path.join(__dirname, 'renderer'), version: app.getVersion(), canInstall: app.isPackaged && process.platform === 'win32' });
-  if (!store.get('fences')) { const d = defaultFences(); arrange(d); store.set('fences', d); }
+  migrate();
   const tess = app.isPackaged ? path.join(process.resourcesPath, 'tessdata') : path.join(__dirname, 'tessdata');
   ocr.init(tess, path.join(app.getPath('userData'), 'tess-cache'));
   loadClips();
   scanMusic();
-  const first = store.get('fences', []), at = resolved(first);
-  for (const f of first) createFence(f, at.get(f.id));
   createCapsule();
   createSide();
+  refreshDesk().then(() => { // 讀不到桌面也要把原本的格子開出來
+    const first = store.get('fences', []), at = resolved(first);
+    for (const f of first) if (!fenceWins.has(f.id)) createFence(f, at.get(f.id));
+    watchDesk();
+  });
+  capsuleWin.on('session-end', () => { if (store.get('iconsHiddenByUs') && desktop.showNow(1500)) { store.set('iconsHiddenByUs', false); store.flush(); } });
   createPlayer();
   buildTray();
   applyAutostart();
@@ -714,5 +870,13 @@ app.whenReady().then(() => {
 });
 app.on('second-instance', () => togglePanel());
 app.on('window-all-closed', (e) => { if (!quitting) e.preventDefault(); });
-app.on('before-quit', () => { quitting = true; if (store) store.flush(); });
-app.on('will-quit', () => { globalShortcut.unregisterAll(); U.installNow(false); }); // 已下載好新版就在結束時安裝
+let restored = false;
+app.on('before-quit', (e) => {
+  quitting = true;
+  if (!store) return;
+  store.flush();
+  if (restored || !store.get('iconsHiddenByUs')) return;
+  e.preventDefault(); // 先把桌面圖示還回去再結束
+  showIcons(3000).finally(() => { restored = true; app.quit(); });
+});
+app.on('will-quit', () => { globalShortcut.unregisterAll(); U.installNow(false); if (desktop.stuck()) setTimeout(() => process.kill(process.pid), 1500).unref(); }); // 已下載好新版就在結束時安裝

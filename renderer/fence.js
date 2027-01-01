@@ -3,14 +3,19 @@ const id = sd.query('id');
 const $ = (i) => document.getElementById(i);
 let info = null, sel = null;
 
+let seq = 0;
 async function load() {
-  info = await sd.invoke('fence:info', id);
-  if (!info) return;
+  const my = ++seq;
+  const inf = await sd.invoke('fence:info', id);
+  const items = inf && await sd.invoke('fence:items', id);
+  if (my !== seq || !inf) return; // 讀取途中又有變動，只畫最新的
+  info = inf;
   $('fence').className = 'fence card cat-' + info.color;
   $('ficon').innerHTML = ICON.folder;
   $('name').textContent = info.name;
-  $('path').textContent = info.cat ? '桌面同類型的項目，檔案留在桌面原位' : '對應資料夾　' + info.folder;
-  $('path').title = info.folder;
+  $('path').classList.toggle('hide', !!info.cat);
+  $('path').textContent = '對應資料夾　' + info.folder;
+  $('path').title = info.folder || '';
   const head = $('head');
   head.querySelectorAll('.btn').forEach((b) => b.remove());
   if (info.collect) {
@@ -18,7 +23,6 @@ async function load() {
     b.title = '把桌面上的檔案複製到這裡並逐一核對，原檔不刪';
     head.append(b);
   }
-  const items = await sd.invoke('fence:items', id);
   const body = $('body');
   body.innerHTML = '';
   if (items && items.error) { $('count').textContent = ''; body.append(h('div', { class: 'empty' }, items.error)); return; }
@@ -26,12 +30,14 @@ async function load() {
   if (!items.length) body.append(h('div', { class: 'empty' }, info.collect ? '按「收進散檔」把桌面檔案收進來' : info.cat ? '桌面上沒有這類項目' : '資料夾是空的'));
   for (const it of items) {
     const img = h('img', { alt: '' });
-    const t = h('div', { class: 'tile', title: `${it.name}\n修改時間 ${fmtDate(it.mtime)}${it.isDir ? '' : '\n大小 ' + fmtSize(it.size)}` }, img, h('div', { class: 'fn' }, it.name));
+    const t = h('div', { class: 'tile', title: it.sys ? it.name : `${it.name}\n修改時間 ${fmtDate(it.mtime)}${it.isDir ? '' : '\n大小 ' + fmtSize(it.size)}` }, img, h('div', { class: 'fn' }, it.name));
     t.addEventListener('click', () => { if (sel) sel.classList.remove('sel'); sel = t; t.classList.add('sel'); });
     t.addEventListener('dblclick', () => sd.invoke('file:open', it.path));
+    t.addEventListener('contextmenu', (e) => { e.preventDefault(); sd.invoke('file:menu', it.path); });
     body.append(t);
     sd.invoke('file:icon', it.path, true).then((u) => { if (u) img.src = u; });
   }
+  if (info.cat) requestAnimationFrame(() => { if (my === seq) sd.invoke('fence:shown', id, info.rev, body.querySelectorAll('.tile').length); });
 }
 
 $('head').addEventListener('contextmenu', (e) => { e.preventDefault(); sd.invoke('fence:menu', id); });
