@@ -7,6 +7,7 @@ const { spawn } = require('child_process');
 const { Worker } = require('worker_threads');
 const Store = require('./lib/store');
 const win32 = require('./lib/win32');
+const newfile = require('./lib/newfile');
 const calendar = require('./lib/calendar');
 const tools = require('./lib/tools');
 const quote = require('./lib/quote');
@@ -369,7 +370,42 @@ function sorter(s) {
 }
 
 // sel：框框裡選到的圖示
-function fenceMenu(win, id, sel = []) {
+// 框框右鍵「新增」：清單跟 Windows 桌面右鍵的一樣，建好就停在改名，留在按右鍵的那個框框
+let newKinds = null;
+async function readKinds() {
+  const l = newfile.kinds();
+  for (const k of l) { try { k.icon = (await app.getFileIcon('x' + k.ext, { size: 'small' })); } catch (e) {} }
+  return l;
+}
+function newMenu(id, list) {
+  const go = (kind) => () => newItem(id, kind);
+  return [
+    { label: '資料夾', click: go('dir') },
+    { label: '捷徑', visible: process.platform === 'win32', click: go('lnk') },
+    { type: 'separator' },
+    ...list.map((k) => ({ label: k.label.replace(/&/g, '&&'), icon: k.icon && !k.icon.isEmpty() ? k.icon : undefined, click: go(k) }))
+  ];
+}
+async function newItem(id, kind) {
+  let f = store.get('fences', []).find((x) => x.id === id);
+  if (!f || f.quote) return;
+  const dir = f.cat ? app.getPath('desktop') : f.folder;
+  let made = [];
+  try { made = kind === 'lnk' ? await newfile.shortcut(dir) : [await newfile.create(dir, kind)]; } catch (e) { return failBox('沒有新增', [whyNot(e)]); }
+  f = store.get('fences', []).find((x) => x.id === id);
+  if (!made.length || !f) return;
+  if (f.cat) { const m = store.get('placed', {}); for (const p of made) m[p] = f.cat; store.set('placed', m); }
+  editOrder((o) => { const k = orderKey(f); if (o[k]) o[k] = [...o[k].filter((p) => !made.includes(p)), ...made]; });
+  if (f.min) minFence(id, false);
+  const w = fenceWins.get(id);
+  if (kind !== 'lnk' && w && !w.isDestroyed()) { w.focus(); w.webContents.send('file:new', made[0]); }
+  await refreshSoon();
+  sendChanged(id);
+}
+async function fenceMenu(win, id, sel = []) {
+  const fresh = readKinds().then((l) => (newKinds = l), () => newKinds || []); // 先用上次的，背景重讀
+  const kinds = newKinds || await fresh;
+  if (win.isDestroyed()) return;
   const picked = sel.filter((p) => !p.startsWith('::'));
   const fences = store.get('fences', []);
   const f = fences.find((x) => x.id === id);
@@ -379,6 +415,7 @@ function fenceMenu(win, id, sel = []) {
     { label: f.min ? '放大' : '縮小', click: () => minFence(id, !f.min) },
     { label: '檢視', submenu: viewItems(f) },
     { label: '排序', submenu: sortItems(f) },
+    { label: '新增', visible: !f.quote, submenu: newMenu(id, kinds) },
     ...(f.quote ? [{ label: '重新讀取', click: () => checkQuote(true) }] : []),
     { label: picked.length > 1 ? `複製 ${picked.length} 個` : picked.length ? '複製' : '複製（先點選圖示）', enabled: picked.length > 0, click: () => fileops.toClipboard(picked, false) },
     { visible: !f.quote, label: picked.length ? '移除' + (picked.length > 1 ? ` ${picked.length} 個` : '') + '（到資源回收筒）' : '移除（先點選圖示）', enabled: picked.length > 0, click: () => deleteItems(picked) },

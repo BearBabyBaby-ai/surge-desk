@@ -93,3 +93,8 @@ Windows 桌面整理＋小工具程式，主角 SURGE、套 Surge 主題。
 1.0.10（deskNative 8，要新安裝檔）：收納框框上下左右四邊和四個角都能拖曳拉寬度、高度，對邊固定不動，碰到別的框框或螢幕邊就停（lib/layout.js resizeEdge）；縮小成標題時不能拉。
 1.0.10 新增框框：按下去直接出現空框框（fences 的 own:true、cat 為 own-<id>），馬上可以取名字，桌面圖示拖進去，用 placed 記在那一格，檔案留在桌面；空的也留著。右鍵可移除，圖示回到原本的分類。以前新增的資料夾框框照舊。
 1.0.11（deskNative 9，要新安裝檔）：框框標題右鍵也有「複製」，複製選到的圖示（圖示右鍵本來就有）。分享到 LINE、FB 使用者說取消，不做。 右鍵在 Windows 只會觸發視窗的 system-context-menu，網頁收不到 contextmenu，所以以前圖示右鍵也跳框框選單；改成把滑鼠位置送給 fence.js 的 ctx() 判斷（test/rc.js 真滑鼠驗過才算）。 框框標題右鍵「顏色 → 自訂…」可自己挑標題顏色、底色、字的顏色（fences 的 tint:{p,l,t}，字沒挑就依底色自動配），「恢復原本」回到原來顏色。 音樂檔、影片檔（mp4、m4v、webm、mov、mkv，只放聲音）圖示右鍵有「傳送到歌單」，只記位置、檔案不動，不會自動開始播；已在歌單的顯示「已經在歌單裡」。 Windows 自己的右鍵選單（音樂、影片檔）也有「傳送到 Surge 桌面歌單」：main.js shellMenu() 每次啟動寫 HKCU\Software\Classes\SystemFileAssociations\副檔名\shell\SurgeDeskMusic，用 --add-music= 叫起自己；解除安裝時 installer.nsh 刪掉（副檔名有增減兩邊都要改）。 框框選單的「複製」下面有「移除」，把選到的圖示丟資源回收筒，跟圖示選單的「刪除」同一個做法。
+1.0.11 補：視窗按右鍵但沒跳選單時要 releaseMouse()，不然滑鼠會被抓著，下一個右鍵送到別的框框。桌面資料夾有、檔案總管清單沒有的，main.js nudge() 請它重新整理（同一批最多三次）。
+1.0.12（deskNative 10，要新安裝檔）：報價框框（lib/quote.js、renderer/quote.html）。順序：設置裡自己選的資料夾 → 各磁碟前兩層名稱「報價區」開頭的 → 「下載」裡檔名或內容有「報價」的＋設置裡選的備用資料夾 → 都沒有就不顯示。雲端報價資料夾作者還沒給，先沒做，不可自己猜。個人路徑、報價內容禁止寫進程式庫，測試用假名。報價只讀，不搬、不改名、不刪；內容只放記憶體。
+   設置最下面「關於」：作者 冠銘、聯絡作者（信箱是作者指定公開的；點了寄信並複製信箱）。
+   scripts/fix-nsis.js：npm run dist 會先修 electron-builder 範本，第一次安裝時安裝程式偶爾直接當掉（System.dll 0xc0000005）就是那一段；升級 electron-builder 時要重看。
+1.0.13（deskNative 11，要新安裝檔）：框框標題、空白處右鍵有「新增」（lib/newfile.js）：資料夾、捷徑（Windows 的精靈），其餘讀這台電腦登記的 ShellNew 清單，跟 Windows 桌面右鍵的「新增」一樣，有裝的軟體才有；範本不見的不列。建好留在按右鍵的那個框框並停在改名，同名加 (2)。正在改名時畫面先不重畫（fence.js 的 held），改完再補。報價框框沒有這項。
