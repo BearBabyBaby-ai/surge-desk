@@ -208,6 +208,7 @@ function resizeBy(el, dir) {
     let pend = null, raf = 0;
     const send = () => { raf = 0; sd.invoke('fence:resize', id, pend, dir); };
     const move = (ev) => {
+      if (!pend && Math.abs(ev.screenX - sx) < 3 && Math.abs(ev.screenY - sy) < 3) return; // 只是點一下，不改大小
       pend = { width: width + (ev.screenX - sx) * kx, height: height + (ev.screenY - sy) * ky };
       if (!raf) raf = requestAnimationFrame(send);
     };
