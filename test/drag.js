@@ -38,6 +38,15 @@ app.whenReady().then(async()=>{try{
  for(const[n,x,y]of spots){const c=cap();await drag(c.x+(n==='左上角'?c.width/2:28),c.y+32,x+(n==='左上角'?c.width/2:28),y+32);const d=cap(),last=raw.filter(r=>Math.hypot(r[0]-x,r[1]-y)<=4).length;ok(last,'拖到'+n+'會跟著滑鼠走',{from:[c.x,c.y],want:[Math.round(x),Math.round(y)],got:[d.x,d.y],n:raw.length,under,downs:await cw.webContents.executeJavaScript('downs')});no('拖到'+n)}
  ok(!wins('panel.html').some(w=>w.isVisible()),'拖按鈕不會誤開面板');
  {const c=cap();await drag(c.x+28,c.y+32,W.x+W.width*0.1+28,W.y+W.height-110+32);no('再拖到下方')}
+ // 框框四邊四角拉寬高：先往內 40，再往外拉回，對邊不能動
+ {const big=wins('fence.html').sort((a,b)=>{const q=w=>{const r=w.getBounds();return Math.min(r.width/220,r.height/160)};return q(b)-q(a)})[0];let b=big.getBounds();console.log('框框',JSON.stringify(b));const D=40;
+  for(const d of['e','w','s','n','se','nw','ne','sw'])for(const io of[-1,1]){b=big.getBounds();const W1=/[we]/.test(d),H1=/[ns]/.test(d),kx=d.includes('w')?-1:d.includes('e')?1:0,ky=d.includes('n')?-1:d.includes('s')?1:0;
+   if(io<0&&((W1&&b.width<220+D)||(H1&&b.height<160+D))){console.log('太小略過',d,JSON.stringify(b));break}
+   const x=kx<0?b.x+4:kx>0?b.x+b.width-4:b.x+b.width/2,y=ky<0?b.y+4:ky>0?b.y+b.height-4:b.y+b.height/2;await drag(x,y,x+kx*D*io,y+ky*D*io);const n=big.getBounds(),near=(p,q)=>Math.abs(p-q)<=3;
+   ok(near(n.width,b.width+(W1?D*io:0))&&near(n.height,b.height+(H1?D*io:0))&&near(kx<0?n.x+n.width:n.x,kx<0?b.x+b.width:b.x)&&near(ky<0?n.y+n.height:n.y,ky<0?b.y+b.height:b.y),'拉'+d+(io<0?'變小':'變大')+'，對邊不動',[b,n,under])}
+  // 一直往左、往右拉：碰到別的框框或螢幕邊就停
+  for(const d of['w','e','s']){b=big.getBounds();const x=d==='w'?b.x+4:d==='e'?b.x+b.width-4:b.x+b.width/2,y=d==='s'?b.y+b.height-4:b.y+b.height/2;await drag(x,y,d==='w'?W.x+2:d==='e'?W.x+W.width-3:x,d==='s'?W.y+W.height-3:y);no('拉到底'+d)}
+  b=big.getBounds();const mid=[b.x+b.width/2,b.y+b.height/2];SC(0,0);await drag(b.x+b.width-4,mid[1],b.x+b.width-4,mid[1]);to(mid[0],mid[1]);await sleep(400);const n=big.getBounds();ok(n.width===b.width&&n.height===b.height,'點一下邊不會黏住滑鼠',[b,n]);}
  const f=wins('fence.html')[0],fb=f.getBounds(),c=cap();let fm=0;const fs0=f.setBounds.bind(f);f.setBounds=b=>{fm++;fs0(b)};await drag(fb.x+50,fb.y+28,c.x+50,Math.max(W.y+28,c.y-20));ok(fm,'格子真的有被拖動',under);ok(!overlap(f.getBounds(),cap()),'格子拖到快捷列上會讓開',[f.getBounds(),cap()]);no('格子拖過之後');
  fs.writeFileSync(OUT+'\\cap.json',JSON.stringify(cap()));
  }catch(e){console.log('FAIL 例外',e.stack)}

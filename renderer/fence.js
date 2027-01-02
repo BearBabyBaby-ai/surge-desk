@@ -197,21 +197,35 @@ sd.on('collect:progress', (p) => {
   } else { $('p2').textContent = p.phase === 'copy' ? '複製中' : '核對中'; $('p2').className = 'nw mut'; }
 });
 
-// 右下角拖曳調整大小
-$('grip').addEventListener('pointerdown', async (e) => {
-  e.preventDefault();
-  const g = e.currentTarget;
-  g.setPointerCapture(e.pointerId);
-  const start = await sd.invoke('fence:bounds');
-  const sx = e.screenX, sy = e.screenY;
-  let pend = null, raf = 0;
-  const move = (ev) => {
-    pend = { x: start.x, y: start.y, width: start.width + (ev.screenX - sx), height: start.height + (ev.screenY - sy) };
-    if (!raf) raf = requestAnimationFrame(() => { raf = 0; sd.invoke('fence:resize', id, pend); });
-  };
-  const up = () => { g.removeEventListener('pointermove', move); g.removeEventListener('pointerup', up); if (pend) sd.invoke('fence:resize', id, pend); };
-  g.addEventListener('pointermove', move);
-  g.addEventListener('pointerup', up);
-});
+// 四邊、四角拖曳調整寬度和高度
+function resizeBy(el, dir) {
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button) return;
+    e.preventDefault(); e.stopPropagation();
+    el.setPointerCapture(e.pointerId);
+    const width = innerWidth, height = innerHeight, sx = e.screenX, sy = e.screenY;
+    const kx = dir.includes('w') ? -1 : 1, ky = dir.includes('n') ? -1 : 1;
+    let pend = null, raf = 0;
+    const send = () => { raf = 0; sd.invoke('fence:resize', id, pend, dir); };
+    const move = (ev) => {
+      pend = { width: width + (ev.screenX - sx) * kx, height: height + (ev.screenY - sy) * ky };
+      if (!raf) raf = requestAnimationFrame(send);
+    };
+    const up = () => {
+      for (const t of ['pointerup', 'pointercancel']) el.removeEventListener(t, up);
+      el.removeEventListener('pointermove', move);
+      if (raf) cancelAnimationFrame(raf);
+      if (pend) send();
+    };
+    el.addEventListener('pointermove', move);
+    for (const t of ['pointerup', 'pointercancel']) el.addEventListener(t, up);
+  });
+}
+resizeBy($('grip'), 'se');
+for (const d of ['n', 's', 'w', 'e', 'nw', 'ne', 'sw', 'se']) {
+  const el = h('div', { class: 'edge ' + d, title: d.length > 1 ? '拖曳調整寬度和高度' : /[we]/.test(d) ? '拖曳調整寬度' : '拖曳調整高度' });
+  document.body.append(el);
+  resizeBy(el, d);
+}
 
 load();

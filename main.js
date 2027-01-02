@@ -1198,11 +1198,12 @@ handle('fence:rename', (e, id, name) => {
   if (f && name.trim()) { f.name = name.trim(); remember(f); store.set('fences', fences); }
   return true;
 });
-handle('fence:resize', (e, id, b) => {
+handle('fence:resize', (e, id, b, dir = 'se') => {
   const win = BrowserWindow.fromWebContents(e.sender);
   if (!win) return;
-  const a = areaOf(win.getBounds());
-  const nb = layout.limitResize(win.getBounds(), { width: Math.round(clamp(b.width, MIN_DRAG.w, a.width)), height: Math.round(clamp(b.height, MIN_DRAG.h, a.height)) }, obstacles(id), a);
+  const cur = spot.get(id) || win.getBounds(), a = areaOf(cur); // 用記住的大小，螢幕縮放的進位才不會讓對邊跑掉
+  const size = (k, v, min) => Math.round(clamp(v, Math.min(min, cur[k]), a[k]));
+  const nb = layout.resizeEdge(cur, { width: /[we]/.test(dir) ? size('width', b.width, MIN_DRAG.w) : cur.width, height: /[ns]/.test(dir) ? size('height', b.height, MIN_DRAG.h) : cur.height }, obstacles(id), a, dir);
   putFence(id, nb);
   saveBounds(id, nb);
 });

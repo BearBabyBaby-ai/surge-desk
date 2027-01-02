@@ -68,6 +68,15 @@ body { padding: 6px; }
 .bar i { display: block; height: 100%; width: 0; background: var(--teal); transition: width .2s; }
 .grip { position: absolute; right: 6px; bottom: 6px; width: 22px; height: 22px; cursor: nwse-resize; }
 .grip::after { content: ''; position: absolute; right: 7px; bottom: 7px; width: 9px; height: 9px; border-right: 2px solid var(--s); border-bottom: 2px solid var(--s); border-radius: 0 0 4px 0; }
+/* 四邊四角可拉大小；底色接近透明，滑鼠才點得到 */
+.edge { position: fixed; z-index: 8; background: rgba(255,255,255,.01); touch-action: none; }
+.edge.n, .edge.s { left: 16px; right: 16px; height: 9px; cursor: ns-resize; }
+.edge.w, .edge.e { top: 16px; bottom: 16px; width: 9px; cursor: ew-resize; }
+.edge.nw, .edge.ne, .edge.sw, .edge.se { width: 16px; height: 16px; }
+.edge.n, .edge.nw, .edge.ne { top: 0; } .edge.s, .edge.sw, .edge.se { bottom: 0; }
+.edge.w, .edge.nw, .edge.sw { left: 0; } .edge.e, .edge.ne, .edge.se { right: 0; }
+.edge.nw, .edge.se { cursor: nwse-resize; } .edge.ne, .edge.sw { cursor: nesw-resize; }
+.mini ~ .edge { display: none; }
 </style>
 </head>
 <body>
