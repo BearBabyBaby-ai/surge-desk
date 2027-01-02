@@ -24,7 +24,13 @@ body { padding: 10px; }
 .pv pre { margin: 0; align-self: stretch; width: 100%; white-space: pre-wrap; word-break: break-word; font-family: inherit; font-size: 15px; line-height: 24px; user-select: text; }
 .top { background: var(--p); }
 .top .title { color: var(--t); }
-.x { margin-left: auto; width: 36px; height: 36px; border: 0; border-radius: 50%; background: rgba(255,255,255,.75); color: var(--t); cursor: pointer; display: flex; align-items: center; justify-content: center; -webkit-app-region: no-drag; }
+.add { margin-left: auto; height: 36px; background: #fff; border-color: var(--s); color: var(--t); -webkit-app-region: no-drag; }
+.ed { flex: 1; min-height: 90px; border-radius: var(--r-panel); border: 1.5px solid var(--s); background: #fff; padding: 18px 20px; font-size: 18px; line-height: 30px; resize: none; outline: none; }
+.hint { font-size: 13px; flex: none; }
+.btn.del { color: #b02a2a; border-color: #ec6b62; margin-right: auto; }
+.btn.sure { background: #fde0e0; }
+.msg { margin-left: auto; color: #0f6f5f; font-size: 14px; }
+.x { width: 36px; height: 36px; border: 0; border-radius: 50%; background: rgba(255,255,255,.75); color: var(--t); cursor: pointer; display: flex; align-items: center; justify-content: center; -webkit-app-region: no-drag; }
 .x:hover { background: #fff; } .x svg { width: 13px; height: 13px; }
 .it.sel { background: var(--l); border-color: var(--s); }
 .l1 .when { margin-left: auto; font-size: 12px; }
@@ -33,16 +39,16 @@ body { padding: 10px; }
 .pv pre { font-size: 18px; line-height: 30px; }
 .info { flex: none; display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; padding: 14px 18px; border-radius: var(--r-panel); background: var(--l); border: 1.5px solid var(--s); font-size: 15px; line-height: 24px; }
 .info > :nth-child(odd) { color: var(--mut); white-space: nowrap; }
-.acts { display: flex; gap: 10px; justify-content: flex-end; flex: none; }
+.acts { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; flex: none; }
 .empty { color: var(--mut); text-align: center; padding-top: 30px; font-size: var(--f-sub); }
 .foot { height: 42px; flex: none; display: flex; align-items: center; gap: 18px; padding: 0 22px; border-top: 1px solid var(--line); font-size: var(--f-small); color: var(--mut); }
 </style>
 </head>
 <body>
 <div class="box glass">
-  <div class="top"><img src="img/logo.png" alt=""><span class="title nw" id="name"></span><span class="mut nw" id="sum"></span><button class="x" id="x" aria-label="關閉" title="關閉"></button></div>
+  <div class="top"><img src="img/logo.png" alt=""><span class="title nw" id="name"></span><span class="mut nw" id="sum"></span><button class="btn sm add" id="add">＋ 新增</button><button class="x" id="x" aria-label="關閉" title="關閉"></button></div>
   <div class="main"><div class="left" id="left"></div><div class="right" id="right"></div></div>
-  <div class="foot"><span class="nw">↑↓ 選擇</span><span class="nw">Esc 關閉</span></div>
+  <div class="foot"><span class="nw">↑↓ 選擇</span><span class="nw">Esc 關閉</span><span class="msg" id="msg" role="status"></span></div>
 </div>
 <script src="common.js"></script>
 <script src="view.js"></script>
