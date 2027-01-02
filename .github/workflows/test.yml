@@ -63,7 +63,7 @@ jobs:
           ./test/b64.ps1 out/drag.png
           exit 0
   new:
-    if: ${{ !contains(github.event.head_commit.message, '只驗檢視') }}
+    if: ${{ !contains(github.event.head_commit.message, '只驗檢視') && !contains(github.event.head_commit.message, '只驗右鍵') }}
     runs-on: windows-latest
     timeout-minutes: 12
     strategy:
@@ -182,7 +182,4 @@ jobs:
           pwsh -ExecutionPolicy Bypass -File test/seed.ps1
           function run(){ $p=Start-Process node_modules\electron\dist\electron.exe -ArgumentList @('-r',"$pwd\test\rc.js","--force-device-scale-factor=$($m[2])",'.') -RedirectStandardOutput o.txt -RedirectStandardError e.txt -PassThru; if(!$p.WaitForExit(90000)){'FAIL 沒有正常結束'; taskkill /f /t /pid $p.Id|Out-Null}; Get-Content o.txt -Encoding utf8; Get-Content e.txt -Encoding utf8 | Select-String -NotMatch 'ERROR:' | Select -First 8 }
           run
-          node -e "const f=require('fs');let s=f.readFileSync('main.js','utf8');const a='win.on(\'system-context-menu\', (e) => e.preventDefault());';if(!s.includes(a))console.log('沒換到');s=s.replace(a,'win.on(\'system-context-menu\', (e) => { e.preventDefault(); fenceMenu(win, f.id); });');f.writeFileSync('main.js',s)"
-          "--- 舊版做法"
-          run | % { $_ -replace '^FAIL','舊版沒過' -replace '^PASS','舊版過' }
           exit 0

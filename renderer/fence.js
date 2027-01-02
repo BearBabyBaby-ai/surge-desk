@@ -74,7 +74,6 @@ function render(my) {
       e.dataTransfer.effectAllowed = 'move';
     });
     t.addEventListener('dblclick', () => sd.invoke('file:open', it.path));
-    t.addEventListener('contextmenu', (e) => { e.preventDefault(); if (!t.classList.contains('sel')) pickOnly(t); sd.invoke('file:menu', id, picked()); });
     body.append(t);
     const icon = () => sd.invoke('file:icon', it.path, true).then((u) => { if (u) img.src = u; });
     if (['xl', 'lg', 'tiles', 'content'].includes(view)) sd.invoke('file:thumb', it.path, it.mtime).then((u) => { if (u) img.src = u; else icon(); }, icon); else icon();
@@ -159,7 +158,19 @@ sd.on('file:rename', renameTile);
 
 $('mm').addEventListener('click', () => sd.invoke('fence:min', id, !info.min));
 dragWindow($('head'), (x, y) => sd.invoke('fence:drag', id, x, y), (x, y) => sd.invoke('fence:drop', id, x, y));
-$('head').addEventListener('contextmenu', (e) => { e.preventDefault(); sd.invoke('fence:menu', id, picked()); });
+// 右鍵：按在圖示上是圖示的選單，其他地方是框框的選單
+let ctxAt = 0;
+function ctx(x, y) {
+  if (Date.now() - ctxAt < 300) return; // 同一次右鍵只跳一個選單
+  ctxAt = Date.now();
+  const el = document.elementFromPoint(x, y), t = el && el.closest('.tile');
+  if (el && el.closest('input')) return;
+  if (!t) return sd.invoke('fence:menu', id, picked());
+  if (!t.classList.contains('sel')) pickOnly(t);
+  sd.invoke('file:menu', id, picked());
+}
+sd.on('fence:ctx', ctx);
+addEventListener('contextmenu', (e) => { e.preventDefault(); ctx(e.clientX, e.clientY); });
 sd.on('fence:changed', load);
 sd.on('fence:rename', () => {
   const name = $('name');

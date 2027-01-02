@@ -10,4 +10,5 @@ app.whenReady().then(async()=>{try{for(let i=0;i<50&&wins('fence.html').length<8
  const t=await js(w,"(()=>{const r=tiles()[0].getBoundingClientRect();return[r.x+r.width/2,r.y+24]})()");
  const a=await rc(t[0],t[1],'圖示');ok(a.length===1&&a[0].includes('開啟')&&a[0].some(l=>l.startsWith('複製'))&&a[0].some(l=>l.startsWith('剪下')),'圖示右鍵是圖示的選單',a);
  const h=await rc(60,28,'標題');ok(h.length===1&&h[0].includes('顏色'),'標題右鍵是框框的選單',h);
+ const g=await js(w,"(()=>{const l=tiles();l.slice(0,3).forEach(t=>t.classList.add('sel'));return l.length})()");const s3=await rc(t[0],t[1],'多選圖示');ok(s3.length===1&&s3[0].includes('複製 3 個'),'多選後按右鍵仍是 3 個',s3);const hh=await rc(60,28,'標題');ok(hh.length===1&&hh[0].includes('複製 3 個')&&hh[0].includes('顏色'),'標題右鍵複製選到的 3 個',hh);
 }catch(e){console.log('FAIL',e.stack)}app.quit()});
