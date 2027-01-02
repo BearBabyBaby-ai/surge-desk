@@ -286,7 +286,8 @@ function createFence(f, b) {
   win.setBounds(b); // 螢幕有縮放時，新視窗會比指定的大一點，再設一次才準
   win.loadFile(page('fence.html'), { query: { id: f.id } });
   win.once('ready-to-show', () => { win.showInactive(); win32.pinToDesktop(win); });
-  win.on('system-context-menu', (e) => { e.preventDefault(); fenceMenu(win, f.id); });
+  // Windows 的右鍵只會傳到視窗、不會傳到畫面裡，所以把滑鼠位置交給 fence.js 看是按在圖示還是框框
+  win.on('system-context-menu', (e) => { e.preventDefault(); const p = screen.getCursorScreenPoint(), b = win.getBounds(); win.webContents.send('fence:ctx', [p.x - b.x, p.y - b.y]); });
   win.on('close', (e) => { if (f.cat && !quitting && !dropping.has(f.id)) e.preventDefault(); }); // 桌面圖示在裡面，不讓 Alt+F4 關掉
   win.webContents.on('render-process-gone', () => { shown.delete(f.id); showIcons(); if (!quitting) setTimeout(() => { if (!win.isDestroyed()) win.reload(); }, 1000); });
   win.on('closed', () => { shown.delete(f.id); dropping.delete(f.id); if (fenceWins.get(f.id) !== win) return; fenceWins.delete(f.id); spot.delete(f.id); unwatchFence(f.id); });
@@ -373,7 +374,7 @@ function fenceMenu(win, id, sel = []) {
     { label: '排序', submenu: sortItems(f) },
     { label: picked.length > 1 ? `複製 ${picked.length} 個` : picked.length ? '複製' : '複製（先點選圖示）', enabled: picked.length > 0, click: () => fileops.toClipboard(picked, false) },
     { label: '重新命名', click: () => win.webContents.send('fence:rename') },
-    { label: '顏色', submenu: COLORS.map((c) => ({ label: COLOR_NAME[c], type: 'radio', checked: f.color === c, click: () => upd((x) => { x.color = c; remember(x); }) })) },
+    { label: '顏色', submenu: [...COLORS.map((c) => ({ label: COLOR_NAME[c], type: 'radio', checked: !f.tint && f.color === c, click: () => upd((x) => { x.color = c; delete x.tint; remember(x); }) })), { type: 'separator' }, { label: '自訂…', type: 'checkbox', checked: !!f.tint, enabled: !f.min, click: () => win.webContents.send('fence:color') }] },
     { label: f.cat ? '開啟桌面資料夾' : '開啟對應資料夾', click: () => shell.openPath(f.cat ? app.getPath('desktop') : f.folder) },
     { label: '更換對應資料夾…', visible: !f.cat, click: async () => {
       const r = await dialog.showOpenDialog({ properties: ['openDirectory'], defaultPath: f.folder });
@@ -481,7 +482,7 @@ async function readDesk() {
 function remember(f) {
   if (!f.cat || f.own) return;
   const m = store.get('catMemo', {});
-  m[f.cat] = { name: f.name, color: f.color, r: f.r, min: f.min, m: f.m };
+  m[f.cat] = { name: f.name, color: f.color, r: f.r, min: f.min, m: f.m, tint: f.tint };
   store.set('catMemo', m);
 }
 // 依桌面現況增減分類格子：新類型自動多一格，空的收掉（名稱、顏色、位置會記住）
@@ -1223,6 +1224,13 @@ handle('fence:rename', (e, id, name) => {
   const f = fences.find((x) => x.id === id);
   if (f && name.trim()) { f.name = name.trim(); remember(f); store.set('fences', fences); }
   return true;
+});
+// 自訂顏色：標題、底色、字（#rrggbb；字沒選就自動配）；沒給就恢復原本的顏色
+handle('fence:color', (e, id, v) => {
+  const fences = store.get('fences', []), f = fences.find((x) => x.id === id), hex = (s) => /^#[0-9a-f]{6}$/i.test(s);
+  if (!f) return;
+  if (v && hex(v.p) && hex(v.l)) f.tint = { p: v.p, l: v.l, ...(hex(v.t) && { t: v.t }) }; else delete f.tint;
+  remember(f); store.set('fences', fences);
 });
 handle('fence:resize', (e, id, b, dir = 'se') => {
   const win = BrowserWindow.fromWebContents(e.sender);

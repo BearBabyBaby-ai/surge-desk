@@ -37,6 +37,7 @@ sd.on('fence:view', (v) => { if (!info) return; info.view = v; const reading = d
 function render(my) {
   drawn = my;
   $('fence').className = 'fence card cat-' + info.color + (info.min ? ' mini' : '');
+  paint(info.tint);
   const mm = $('mm');
   mm.innerHTML = info.min ? ICON.max : ICON.min;
   mm.title = info.min ? '放大（回到原本的位置和大小）' : '縮小';
@@ -74,7 +75,6 @@ function render(my) {
       e.dataTransfer.effectAllowed = 'move';
     });
     t.addEventListener('dblclick', () => sd.invoke('file:open', it.path));
-    t.addEventListener('contextmenu', (e) => { e.preventDefault(); if (!t.classList.contains('sel')) pickOnly(t); sd.invoke('file:menu', id, picked()); });
     body.append(t);
     const icon = () => sd.invoke('file:icon', it.path, true).then((u) => { if (u) img.src = u; });
     if (['xl', 'lg', 'tiles', 'content'].includes(view)) sd.invoke('file:thumb', it.path, it.mtime).then((u) => { if (u) img.src = u; else icon(); }, icon); else icon();
@@ -159,7 +159,19 @@ sd.on('file:rename', renameTile);
 
 $('mm').addEventListener('click', () => sd.invoke('fence:min', id, !info.min));
 dragWindow($('head'), (x, y) => sd.invoke('fence:drag', id, x, y), (x, y) => sd.invoke('fence:drop', id, x, y));
-$('head').addEventListener('contextmenu', (e) => { e.preventDefault(); sd.invoke('fence:menu', id, picked()); });
+// 右鍵：按在圖示上是圖示的選單，其他地方是框框的選單
+let ctxAt = 0;
+function ctx(x, y) {
+  if (Date.now() - ctxAt < 300) return; // 同一次右鍵只跳一個選單
+  ctxAt = Date.now();
+  const el = document.elementFromPoint(x, y), t = el && el.closest('.tile');
+  if (el && el.closest('input')) return;
+  if (!t) return sd.invoke('fence:menu', id, picked());
+  if (!t.classList.contains('sel')) pickOnly(t);
+  sd.invoke('file:menu', id, picked());
+}
+sd.on('fence:ctx', (p) => ctx(p[0], p[1]));
+addEventListener('contextmenu', (e) => { e.preventDefault(); ctx(e.clientX, e.clientY); });
 sd.on('fence:changed', load);
 sd.on('fence:rename', () => {
   const name = $('name');
@@ -174,6 +186,30 @@ sd.on('fence:rename', () => {
   };
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
   inp.addEventListener('blur', () => done(true));
+});
+
+// 自訂顏色：文字和框線照標題顏色自動調深淺，才看得清楚
+const rgb = (x) => [1, 3, 5].map((i) => parseInt(x.slice(i, i + 2), 16));
+const lum = (x) => { const [r, g, b] = rgb(x).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const mix = (x, to, k) => '#' + rgb(x).map((v) => Math.round(v + (to - v) * k).toString(16).padStart(2, '0')).join('');
+const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+function textOn(bg) { const to = lum(bg) > 0.3 ? 0 : 255; for (let k = 0.5; k < 1; k += 0.05) { const c = mix(bg, to, k); if (ratio(c, bg) >= 5) return c; } return to ? '#ffffff' : '#000000'; }
+function paint(t) {
+  const st = $('fence').style, set = (k, v) => (v ? st.setProperty(k, v) : st.removeProperty(k));
+  set('--p', t && t.p); set('--l', t && t.l);
+  set('--t', t && (t.t || textOn(t.p))); set('--s', t && mix(t.p, lum(t.p) > 0.3 ? 0 : 255, 0.28));
+  set('--ink', t && (t.t || textOn(t.l))); set('--mut', t && (t.t || textOn(t.l)));
+}
+sd.on('fence:color', () => {
+  const old = document.querySelector('.tint');
+  if (old) { old.remove(); return; }
+  const was = info.tint, cs = getComputedStyle($('fence')), now = { p: cs.getPropertyValue('--p').trim(), l: cs.getPropertyValue('--l').trim() };
+  if (was && was.t) now.t = was.t;
+  const row = (k, name) => h('label', {}, h('span', {}, name), h('input', { type: 'color', value: now[k] || textOn(now.p), 'aria-label': name, oninput: (e) => { now[k] = e.target.value; paint(now); if (!now.t) box.querySelectorAll('input')[2].value = textOn(now.p); } }));
+  const end = (v) => { info.tint = v; paint(v); box.remove(); if (v !== was) sd.invoke('fence:color', id, v); };
+  const box = h('div', { class: 'tint' }, row('p', '標題顏色'), row('l', '底色'), row('t', '字的顏色'),
+    h('div', { class: 'bs' }, h('button', { onclick: () => end(undefined) }, '恢復原本'), h('button', { onclick: () => end(was) }, '取消'), h('button', { class: 'pri', onclick: () => end({ ...now }) }, '完成')));
+  $('fence').append(box);
 });
 
 let running = false;
