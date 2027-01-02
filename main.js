@@ -360,7 +360,9 @@ function sorter(s) {
   return (a, b) => (!!b.sys - !!a.sys) || (b.isDir - a.isDir) || k * by(a, b) || nm(a, b); // 系統圖示、資料夾固定在前面
 }
 
-function fenceMenu(win, id) {
+// sel：框框裡選到的圖示
+function fenceMenu(win, id, sel = []) {
+  const picked = sel.filter((p) => !p.startsWith('::'));
   const fences = store.get('fences', []);
   const f = fences.find((x) => x.id === id);
   if (!f) return;
@@ -369,6 +371,7 @@ function fenceMenu(win, id) {
     { label: f.min ? '放大' : '縮小', click: () => minFence(id, !f.min) },
     { label: '檢視', submenu: viewItems(f) },
     { label: '排序', submenu: sortItems(f) },
+    { label: picked.length > 1 ? `複製 ${picked.length} 個` : picked.length ? '複製' : '複製（先點選圖示）', enabled: picked.length > 0, click: () => fileops.toClipboard(picked, false) },
     { label: '重新命名', click: () => win.webContents.send('fence:rename') },
     { label: '顏色', submenu: COLORS.map((c) => ({ label: COLOR_NAME[c], type: 'radio', checked: f.color === c, click: () => upd((x) => { x.color = c; remember(x); }) })) },
     { label: f.cat ? '開啟桌面資料夾' : '開啟對應資料夾', click: () => shell.openPath(f.cat ? app.getPath('desktop') : f.folder) },
@@ -1214,7 +1217,7 @@ handle('file:rename', async (e, p, name, was) => {
   e.sender.send('fence:changed');
 });
 handle('file:reveal', (e, p) => { shell.showItemInFolder(p); });
-handle('fence:menu', (e, id) => fenceMenu(BrowserWindow.fromWebContents(e.sender), id));
+handle('fence:menu', (e, id, sel) => fenceMenu(BrowserWindow.fromWebContents(e.sender), id, sel));
 handle('fence:rename', (e, id, name) => {
   const fences = store.get('fences', []);
   const f = fences.find((x) => x.id === id);
