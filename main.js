@@ -373,6 +373,7 @@ function fenceMenu(win, id, sel = []) {
     { label: '檢視', submenu: viewItems(f) },
     { label: '排序', submenu: sortItems(f) },
     { label: picked.length > 1 ? `複製 ${picked.length} 個` : picked.length ? '複製' : '複製（先點選圖示）', enabled: picked.length > 0, click: () => fileops.toClipboard(picked, false) },
+    { label: picked.length ? '移除' + (picked.length > 1 ? ` ${picked.length} 個` : '') + '（到資源回收筒）' : '移除（先點選圖示）', enabled: picked.length > 0, click: () => deleteItems(picked) },
     { label: '重新命名', click: () => win.webContents.send('fence:rename') },
     { label: '顏色', submenu: [...COLORS.map((c) => ({ label: COLOR_NAME[c], type: 'radio', checked: !f.tint && f.color === c, click: () => upd((x) => { x.color = c; delete x.tint; remember(x); }) })), { type: 'separator' }, { label: '自訂…', type: 'checkbox', checked: !!f.tint, enabled: !f.min, click: () => win.webContents.send('fence:color') }] },
     { label: f.cat ? '開啟桌面資料夾' : '開啟對應資料夾', click: () => shell.openPath(f.cat ? app.getPath('desktop') : f.folder) },
