@@ -25,13 +25,16 @@ $('bview').addEventListener('click', () => sd.invoke('fence:pick', id, 'view'));
 let seq = 0;
 let more = () => {};
 let items = null, drawn = 0; // 上次讀到的內容、畫到第幾次讀取
+let waitNew = null, held = false; // 剛新增、等它出現就改名的檔案；正在改名時有變動先等改完再畫
 async function load() {
+  if (document.querySelector('.rn')) { held = true; return; }
   const my = ++seq;
   const inf = await sd.invoke('fence:info', id);
   const q = inf && inf.quote ? $('q').value.trim() : '';
   if (q) $('count').textContent = '搜尋中…';
   const got = inf && await sd.invoke('fence:items', id, q);
   if (my !== seq || !inf) return; // 讀取途中又有變動，只畫最新的
+  if (document.querySelector('.rn')) { held = true; return; }
   info = inf; items = got;
   render(my);
 }
@@ -87,6 +90,7 @@ function render(my) {
   more = (all) => { const to = all || !info.quote ? items.length : Math.min(items.length, n + 200); while (n < to) add(items[n++]); };
   do more(); while (!info.min && n < items.length && body.scrollHeight < top + body.clientHeight + 400);
   body.scrollTop = top;
+  if (waitNew && items.some((i) => i.path === waitNew)) { const p = waitNew; waitNew = null; more(true); const t = tiles().find((x) => x.dataset.p === p); if (t) { t.scrollIntoView({ block: 'nearest' }); pickOnly(t); window.focus(); renameTile(p); } }
   if (info.cat) requestAnimationFrame(() => { if (my === seq) sd.invoke('fence:shown', id, info.rev, body.querySelectorAll('.tile').length); });
 }
 
@@ -162,12 +166,13 @@ function renameTile(p) {
   inp.focus();
   const dot = was.lastIndexOf('.');
   inp.setSelectionRange(0, dot > 0 ? dot : was.length);
-  const done = (ok) => { if (end) return; end = true; t.draggable = true; inp.replaceWith(fn); if (ok && inp.value.trim() && inp.value.trim() !== was) sd.invoke('file:rename', p, inp.value, was); };
+  const done = (ok) => { if (end) return; end = true; t.draggable = true; inp.replaceWith(fn); if (ok && inp.value.trim() && inp.value.trim() !== was) sd.invoke('file:rename', p, inp.value, was); if (held) { held = false; load(); } };
   inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
   inp.addEventListener('dblclick', (e) => e.stopPropagation());
   inp.addEventListener('blur', () => done(true));
 }
 sd.on('file:rename', renameTile);
+sd.on('file:new', (p) => { waitNew = p; load(); });
 
 $('mm').addEventListener('click', () => sd.invoke('fence:min', id, !info.min));
 dragWindow($('head'), (x, y) => sd.invoke('fence:drag', id, x, y), (x, y) => sd.invoke('fence:drop', id, x, y));
