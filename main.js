@@ -9,6 +9,7 @@ const Store = require('./lib/store');
 const win32 = require('./lib/win32');
 const calendar = require('./lib/calendar');
 const tools = require('./lib/tools');
+const quote = require('./lib/quote');
 const fileops = require('./lib/fileops');
 const weather = require('./lib/weather');
 const warn = require('./lib/warn');
@@ -268,10 +269,10 @@ function watchFence(f) {
     clearTimeout(t);
     t = setTimeout(() => { const win = fenceWins.get(f.id); if (win && !win.isDestroyed()) win.webContents.send('fence:changed'); }, 400);
   };
-  for (const dir of [f.folder]) {
+  for (const dir of f.quote ? (quoteAt ? (quoteAt.more || [quoteAt]).map((m) => m.dir) : []) : [f.folder]) {
     try {
-      fs.mkdirSync(dir, { recursive: true });
-      const w = fs.watch(dir, changed);
+      if (!f.quote) fs.mkdirSync(dir, { recursive: true });
+      const w = fs.watch(dir, { recursive: !!f.quote && process.platform === 'win32' }, f.quote ? () => { clearTimeout(t); t = setTimeout(() => checkQuote(true), 800); } : changed);
       w.on('error', () => {});
       list.push(w);
     } catch (e) {}
@@ -350,7 +351,7 @@ function setFence(id, fn, view) {
 const viewItems = (f) => VIEWS.map(([k, n]) => ({ label: n, type: 'radio', checked: (f.view || 'md') === k, click: () => setFence(f.id, (x) => { x.view = k; }, k) }));
 function sortItems(f) {
   const s = f.sort || {};
-  return [...SORTS.map(([k, n]) => ({ label: n, type: 'radio', checked: (s.by || '') === k, click: () => setFence(f.id, (x) => { x.sort = k ? { by: k, desc: s.by === k ? !!s.desc : k === 'time' || k === 'size' } : null; }) })),
+  return [...SORTS.filter(([k]) => k || !f.quote).map(([k, n]) => ({ label: n, type: 'radio', checked: (s.by || '') === k, click: () => setFence(f.id, (x) => { x.sort = k ? { by: k, desc: s.by === k ? !!s.desc : k === 'time' || k === 'size' } : null; }) })),
     { type: 'separator' },
     ...[[false, '遞增'], [true, '遞減']].map(([d, n]) => ({ label: n, type: 'radio', enabled: !!s.by, checked: !!s.by && !!s.desc === d, click: () => setFence(f.id, (x) => { if (x.sort) x.sort.desc = d; }) }))];
 }
@@ -372,19 +373,21 @@ function fenceMenu(win, id, sel = []) {
     { label: f.min ? '放大' : '縮小', click: () => minFence(id, !f.min) },
     { label: '檢視', submenu: viewItems(f) },
     { label: '排序', submenu: sortItems(f) },
+    ...(f.quote ? [{ label: '重新讀取', click: () => checkQuote(true) }] : []),
     { label: picked.length > 1 ? `複製 ${picked.length} 個` : picked.length ? '複製' : '複製（先點選圖示）', enabled: picked.length > 0, click: () => fileops.toClipboard(picked, false) },
-    { label: picked.length ? '移除' + (picked.length > 1 ? ` ${picked.length} 個` : '') + '（到資源回收筒）' : '移除（先點選圖示）', enabled: picked.length > 0, click: () => deleteItems(picked) },
+    { visible: !f.quote, label: picked.length ? '移除' + (picked.length > 1 ? ` ${picked.length} 個` : '') + '（到資源回收筒）' : '移除（先點選圖示）', enabled: picked.length > 0, click: () => deleteItems(picked) },
     { label: '重新命名', click: () => win.webContents.send('fence:rename') },
     { label: '顏色', submenu: [...COLORS.map((c) => ({ label: COLOR_NAME[c], type: 'radio', checked: !f.tint && f.color === c, click: () => upd((x) => { x.color = c; delete x.tint; remember(x); }) })), { type: 'separator' }, { label: '自訂…', type: 'checkbox', checked: !!f.tint, enabled: !f.min, click: () => win.webContents.send('fence:color') }] },
     { label: f.cat ? '開啟桌面資料夾' : '開啟對應資料夾', click: () => shell.openPath(f.cat ? app.getPath('desktop') : f.folder) },
-    { label: '更換對應資料夾…', visible: !f.cat, click: async () => {
+    { label: '更換對應資料夾…', visible: !f.cat && !f.quote, click: async () => {
       const r = await dialog.showOpenDialog({ properties: ['openDirectory'], defaultPath: f.folder });
       if (!r.canceled && r.filePaths[0]) { upd((x) => { x.folder = r.filePaths[0]; }); watchFence(f); }
     } },
     { type: 'separator' },
     { label: '一鍵收納（桌面同類型放同一格）', click: tidy },
     { label: '移除這個框框（圖示回到原本的分類，檔案不動）', visible: !!f.own, click: () => dropOwn(f) },
-    { label: '移除這個格子（資料夾和檔案不動）', visible: !f.cat, click: () => {
+    { label: '不顯示報價（資料夾和檔案不動）', visible: !!f.quote, click: () => { store.set('quoteOff', true); checkQuote(); } },
+    { label: '移除這個格子（資料夾和檔案不動）', visible: !f.cat && !f.quote, click: () => {
       store.set('fences', fences.filter((x) => x.id !== id));
       win.close();
     } }
@@ -536,7 +539,7 @@ const sendChanged = (id) => { const w = fenceWins.get(id); if (w && !w.isDestroy
 // 把項目放到某一格；before：排在哪一個前面（空的＝最後）
 async function moveItems(paths, toId, before, all) {
   const to = store.get('fences', []).find((f) => f.id === toId);
-  if (!to) return;
+  if (!to || to.quote) return; // 報價只讀
   if (to.sort && all) { // 有排序的框框：在自己框裡拖＝改成自訂順序；從別處拖來就照排序放
     if (paths.every((p) => all.includes(p))) { const fs2 = store.get('fences', []); fs2.find((f) => f.id === toId).sort = null; store.set('fences', fs2); remember(fs2.find((f) => f.id === toId)); } else all = before = undefined;
   }
@@ -570,6 +573,78 @@ async function moveItems(paths, toId, before, all) {
   await refreshSoon();
   for (const f of store.get('fences', [])) if (!f.cat) sendChanged(f.id);
   failBox('有項目沒有移動', bad);
+}
+// ───── 報價 ─────
+// 依順序找報價資料夾（lib/quote.js），找到就開一個「報價」框框，都沒有就不顯示。只讀，不改檔案
+const QID = 'quote';
+let quoteAt = null, quoteItems = [], quoteBusy = null, quoteWin = null, reading = null;
+function checkQuote(force) {
+  if (quoteBusy) return quoteBusy.then(() => (force ? checkQuote() : null));
+  return quoteBusy = doQuote().catch((e) => console.error('報價', e.message)).finally(() => { quoteBusy = null; });
+}
+async function doQuote() {
+  let at = null, items = [];
+  if (!store.get('quoteOff')) {
+    at = await quote.locate({ picked: store.get('quoteDir'), found: quoteAt && !quoteAt.more && quoteAt.dir, spare: store.get('quoteSpare'), downloads: app.getPath('downloads'), roots: driveRoots() });
+    if (at) items = await quote.read(at);
+  }
+  if (quitting) return;
+  const key = (l) => l.map((i) => i.path + i.mtime + i.size).sort().join('|'), moved = JSON.stringify(at) !== JSON.stringify(quoteAt), changed = moved || key(items) !== key(quoteItems);
+  quoteAt = at; quoteItems = items;
+  let fences = store.get('fences', []), f = fences.find((x) => x.id === QID);
+  if (!at) {
+    if (!f) return;
+    store.set('quoteMemo', f); store.set('fences', fences.filter((x) => x !== f));
+    const w = fenceWins.get(QID);
+    if (w && !w.isDestroyed()) w.close();
+    return;
+  }
+  const folder = at.dir;
+  if (!f) {
+    f = { name: '報價', color: 'y', view: 'detail', sort: { by: 'time', desc: true }, ...store.get('quoteMemo', {}), id: QID, quote: true, folder };
+    const placed = [...resolved(fences).values(), ...bars()], b = f.r && boundsOf(f), p = b && !f.min && layout.nearestFree(b, placed, areaOf(b));
+    if (p) setR(f, p); else if (!f.min && !placeNew(f, placed)) { // 沒有空位就先縮小，不動使用者排好的框框
+      const a = fenceArea(), s = fenceSize();
+      setR(f, { x: a.x, y: a.y, width: s.w, height: s.h }); setM(f, a); f.min = true;
+    }
+    store.set('fences', [...fences, f]);
+    createFence(f, resolved(store.get('fences', [])).get(QID));
+    return;
+  }
+  if (f.folder !== folder) { f.folder = folder; store.set('fences', fences); }
+  if (moved) watchFence(f);
+  const w = fenceWins.get(QID);
+  if (changed && w && !w.isDestroyed()) w.webContents.send('fence:changed');
+}
+const isQuote = (p) => quoteItems.some((i) => i.path === p);
+async function openQuote(p) { // 文字檔直接讀，其他用原本的程式開
+  if (!isQuote(p)) return;
+  const t = await quote.text(p);
+  if (t == null) return shell.openPath(p);
+  reading = p;
+  if (quoteWin && !quoteWin.isDestroyed()) { quoteWin.show(); quoteWin.focus(); quoteWin.webContents.send('quote:changed'); return; }
+  quoteWin = baseWin({ ...centerBounds(0.5, 0.8, 860, 900, 480, 420) });
+  quoteWin.loadFile(page('quote.html'));
+  quoteWin.once('ready-to-show', () => { quoteWin.show(); quoteWin.focus(); });
+  quoteWin.on('closed', () => { quoteWin = null; });
+}
+function quoteMenu(e, paths) {
+  const l = paths.filter(isQuote), one = l.length === 1, p = l[0];
+  if (!l.length) return;
+  Menu.buildFromTemplate([
+    { label: '讀取', visible: one, click: () => openQuote(p) },
+    { label: '用 Notepad++ 開啟', visible: tools.has('notepad++'), click: () => l.forEach((x) => tools.openWith('notepad++', x)) },
+    { label: '開啟', click: () => l.forEach((x) => shell.openPath(x)) },
+    { label: '在檔案總管中顯示', visible: one, click: () => shell.showItemInFolder(p) },
+    { type: 'separator' },
+    { label: '複製檔案' + (one ? '' : ` ${l.length} 個`), click: () => fileops.toClipboard(l, false) }
+  ]).popup({ window: BrowserWindow.fromWebContents(e.sender) });
+}
+async function pickQuote(key) {
+  const r = await dialog.showOpenDialog({ properties: ['openDirectory'], defaultPath: store.get(key) || undefined });
+  if (r.canceled || !r.filePaths[0]) return;
+  store.set(key, r.filePaths[0]);
+  await checkQuote(true);
 }
 async function refreshSoon() { if (refreshing) await refreshing; await refreshDesk(); }
 async function deleteItems(paths) {
@@ -854,11 +929,14 @@ function startIndexer() {
     }
   });
   indexer.on('error', (e) => console.error('索引錯誤', e));
+  indexer.postMessage({ type: 'start', roots: driveRoots() });
+}
+function driveRoots() {
   const roots = [];
   if (process.platform === 'win32') {
     for (let c = 67; c <= 90; c++) { const d = String.fromCharCode(c) + ':\\'; try { fs.accessSync(d); roots.push(d); } catch (e) {} }
   } else roots.push(app.getPath('home'));
-  indexer.postMessage({ type: 'start', roots });
+  return roots;
 }
 
 // ───── 剪貼簿 ─────
@@ -1215,9 +1293,10 @@ handle('fence:info', (e, id) => {
   const f = store.get('fences', []).find((x) => x.id === id);
   return f ? { ...f, collecting, rev: f.cat && catRev.get(f.cat) } : null;
 });
-handle('fence:items', async (e, id) => {
+handle('fence:items', async (e, id, q) => {
   const f = store.get('fences', []).find((x) => x.id === id);
   if (!f) return [];
+  if (f.quote) { const l = await quote.search(quoteItems, String(q || '')); return [...l].sort(sorter(f.sort || { by: 'time', desc: true })); }
   let list;
   try { list = f.cat ? itemsOf(f.cat) : await readFolder(f.folder); } catch (err) { return { error: '找不到對應資料夾' }; }
   const out = [];
@@ -1242,12 +1321,13 @@ handle('fence:shown', (e, id, rev, count) => {
 const openItem = (p) => { if (p.startsWith('::')) spawn('explorer.exe', ['shell:' + p], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref(); else return shell.openPath(p); };
 handle('file:open', (e, p) => openItem(p));
 handle('file:menu', (e, id, paths) => {
+  if (id === QID) return quoteMenu(e, paths);
   const files = paths.filter((p) => !p.startsWith('::')), one = paths.length === 1, p = paths[0], n = files.length > 1 ? ` ${files.length} 個` : '';
   Menu.buildFromTemplate([
     { label: '開啟', click: () => paths.forEach(openItem) },
     { label: '在檔案總管中顯示', visible: one && files.length > 0, click: () => shell.showItemInFolder(p) },
     { type: 'separator' },
-    { label: '移到', submenu: store.get('fences', []).filter((f) => f.id !== id && (f.cat || files.length)).map((f) => ({ label: f.name.replace(/&/g, '&&'), click: () => moveItems(f.cat ? paths : files, f.id) })) },
+    { label: '移到', submenu: store.get('fences', []).filter((f) => f.id !== id && !f.quote && (f.cat || files.length)).map((f) => ({ label: f.name.replace(/&/g, '&&'), click: () => moveItems(f.cat ? paths : files, f.id) })) },
     ...musicItem(files),
     { label: '剪下' + n, visible: files.length > 0, click: () => fileops.toClipboard(files, true) },
     { label: '複製' + n, visible: files.length > 0, click: () => fileops.toClipboard(files, false) },
@@ -1256,6 +1336,14 @@ handle('file:menu', (e, id, paths) => {
     { label: '刪除' + n + '（到資源回收筒）', visible: files.length > 0, click: () => deleteItems(files) }
   ]).popup({ window: BrowserWindow.fromWebContents(e.sender) });
 });
+handle('quote:open', (e, p) => openQuote(p));
+handle('quote:read', async () => {
+  const i = quoteItems.find((x) => x.path === reading), t = i && await quote.text(i.path);
+  return i ? { name: i.name, mtime: i.mtime, size: i.size, sub: i.sub, text: t, npp: tools.has('notepad++') } : null;
+});
+handle('quote:copy', (e, t) => { clipboard.writeText(String(t)); });
+handle('quote:npp', () => { if (reading && isQuote(reading)) tools.openWith('notepad++', reading); });
+handle('quote:close', () => { if (quoteWin && !quoteWin.isDestroyed()) quoteWin.close(); });
 handle('file:move', (e, paths, to, before, all) => moveItems(paths, to, before, all));
 handle('file:delete', (e, paths) => deleteItems(paths));
 handle('file:rename', async (e, p, name, was) => {
@@ -1365,10 +1453,12 @@ handle('tools:run', async (e, k) => {
   await tools.run(k);
   return stay;
 });
-handle('settings:get', () => ({ pins: pins(), iconsHide: store.get('iconsHide', true), autostart: store.get('autostart', true), collecting, linked: calLinks().length > 0, webOn: webos.on(), todo: tdState }));
+handle('settings:get', () => ({ pins: pins(), iconsHide: store.get('iconsHide', true), autostart: store.get('autostart', true), collecting, quote: { on: !store.get('quoteOff'), dir: quoteAt && quoteAt.dir, picked: !!store.get('quoteDir'), spare: store.get('quoteSpare', '') }, linked: calLinks().length > 0, webOn: webos.on(), todo: tdState }));
 handle('settings:do', async (e, op, arg) => {
   const hide = () => { if (settingsWin && !settingsWin.isDestroyed()) settingsWin.hide(); };
   if (op === 'pin') { const p = pins(); store.set('pins', p.includes(arg) ? p.filter((k) => k !== arg) : [...p, arg]); broadcast('store:changed', 'pins'); placeSide(); layoutFences(); return; }
+  if (op === 'quoteOn') { store.set('quoteOff', !store.get('quoteOff')); await checkQuote(true); return; }
+  if (op === 'quoteDir' || op === 'quoteSpare') { if (arg === 'auto') { store.set(op, ''); await checkQuote(true); return; } hide(); return pickQuote(op); }
   if (op === 'link') return linkCloud(arg);
   if (op === 'unlink') return unlinkCloud();
   if (op === 'webOut') return webos.logout();
@@ -1398,6 +1488,7 @@ app.whenReady().then(() => {
     const first = store.get('fences', []), at = resolved(first);
     for (const f of first) if (!fenceWins.has(f.id)) createFence(f, at.get(f.id));
     watchDesk();
+    checkQuote(); setInterval(() => checkQuote(), 5 * 60000); // 隨身碟、網路磁碟接上或拔掉時跟著變
   });
   capsuleWin.on('session-end', () => { if (store.get('iconsHiddenByUs') && desktop.showNow(1500)) { store.set('iconsHiddenByUs', false); store.flush(); } });
   createPlayer();
