@@ -98,3 +98,4 @@ Windows 桌面整理＋小工具程式，主角 SURGE、套 Surge 主題。
    設置最下面「關於」：作者 冠銘、聯絡作者（信箱是作者指定公開的；點了寄信並複製信箱）。
    scripts/fix-nsis.js：npm run dist 會先修 electron-builder 範本，第一次安裝時安裝程式偶爾直接當掉（System.dll 0xc0000005）就是那一段；升級 electron-builder 時要重看。
 1.0.13（deskNative 11，要新安裝檔）：框框標題、空白處右鍵有「新增」（lib/newfile.js）：資料夾、捷徑（Windows 的精靈），其餘讀這台電腦登記的 ShellNew 清單，跟 Windows 桌面右鍵的「新增」一樣，有裝的軟體才有；範本不見的不列。建好留在按右鍵的那個框框並停在改名，同名加 (2)。正在改名時畫面先不重畫（fence.js 的 held），改完再補。報價框框沒有這項。
+1.0.14（deskNative 12，要新安裝檔）：點工作列右下角（或 Win+D）回到桌面時，Windows 10 會把 WorkerW 拉到最上面蓋住框框；lib/win32.js 的 place() 看到桌面蓋住我們的視窗就放到它上面，還原後回到其他視窗下面。watchFront() 每 120 毫秒只比對最前面的視窗，有換才檢查上下順序。Windows 11 本來就不會蓋住。測試在分支 claude/show-desktop 的 test/sd.js（真的點右下角）。
