@@ -209,7 +209,7 @@ jobs:
           1..3 | %{ if(!(find)){ Copy-Item $o.FullName "$pwd\old.exe" -Force; inst "$pwd\old.exe" '/S' } }
           $e=find; if($e){ Start-Process $e.FullName; Start-Sleep 10 }
           Copy-Item dist\surge-desk-setup.exe "$pwd\new.exe"; inst "$pwd\new.exe" '/S --updated --force-run'
-          Start-Sleep 5; $v=(Get-Content "$((find).DirectoryName)\resources\app\package.json" -Raw | ConvertFrom-Json).version; if($v -eq '1.0.12' -and !(Test-Path new.exe)){'PASS 1.0.10 更新成 1.0.12'}else{"FAIL 更新 $v"}; (Get-Process SurgeDesk -ErrorAction SilentlyContinue).Count
+          Start-Sleep 5; $v=(Get-Content "$((find).DirectoryName)\resources\app\package.json" -Raw | ConvertFrom-Json).version; if($v -eq '1.0.13' -and !(Test-Path new.exe)){'PASS 1.0.10 更新成 1.0.13'}else{"FAIL 更新 $v"}; (Get-Process SurgeDesk -ErrorAction SilentlyContinue).Count
           Get-WinEvent -LogName Application -MaxEvents 30 | ? { $_.LevelDisplayName -eq 'Error' } | Select -First 4 -Expand Message
           Get-MpThreatDetection -ErrorAction SilentlyContinue | Select -First 3 | Format-List
           exit 0
@@ -238,4 +238,28 @@ jobs:
           [IO.File]::WriteAllText("$q\假客戶甲","王小明 報價`r`n招牌 1 組　1000`r`n安裝　200`r`n合計 1200`r`n")
           $p=Start-Process node_modules\electron\dist\electron.exe -ArgumentList @('-r',"$pwd\test\quote.js","--force-device-scale-factor=$($m[2])",'.') -RedirectStandardOutput o.txt -RedirectStandardError e.txt -PassThru; if(!$p.WaitForExit(200000)){'FAIL 沒有正常結束'; taskkill /f /t /pid $p.Id|Out-Null}; Get-Content o.txt -Encoding utf8; Get-Content e.txt -Encoding utf8 | Select-String -NotMatch 'ERROR:' | Select -First 8
           foreach($n in 'search','read'){ ./test/b64.ps1 "out/$n.png" }
+          exit 0
+
+  newf:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    strategy: { fail-fast: false, matrix: { m: ['1366 768 1', '1920 1080 1.25'] } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-audit --no-fund
+      - shell: pwsh
+        env: { PYTHONUTF8: '1' }
+        run: |
+          $ErrorActionPreference='Continue'
+          $m='${{ matrix.m }}'.Split(' ')
+          ./test/res.ps1 $m[0] $m[1]
+          pwsh -ExecutionPolicy Bypass -File test/seed.ps1
+          $env:OUT="$pwd\out"; mkdir out|Out-Null
+          $c='HKCU:\Software\Classes'
+          [IO.File]::WriteAllText("$pwd\範本.dat",'範本內容')
+          function reg($e,$n){ New-Item "$c\$e\Sd.$n\ShellNew" -Force|Out-Null; Set-Item "$c\$e" "Sd.$n"; New-Item "$c\Sd.$n" -Force|Out-Null; Set-Item "$c\Sd.$n" $n; "$c\$e\Sd.$n\ShellNew" }
+          $k=reg '.sda' '測試文件甲'; Set-ItemProperty $k FileName "$pwd\範本.dat"
+          $k=reg '.sdb' '測試文件乙'; Set-ItemProperty $k Data ([byte[]](80,75,5,6)) -Type Binary
+          $k=reg '.sdc' '測試文件丙'; Set-ItemProperty $k FileName 'C:\沒有這個.dat'
+          $p=Start-Process node_modules\electron\dist\electron.exe -ArgumentList @('-r',"$pwd\test\newf.js","--force-device-scale-factor=$($m[2])",'.') -RedirectStandardOutput o.txt -RedirectStandardError e.txt -PassThru; if(!$p.WaitForExit(200000)){'FAIL 沒有正常結束'; taskkill /f /t /pid $p.Id|Out-Null}; Get-Content o.txt -Encoding utf8; Get-Content e.txt -Encoding utf8 | Select-String -NotMatch 'ERROR:' | Select -First 12
           exit 0
