@@ -1,0 +1,23 @@
+name: test
+on: { push: { branches: ['claude/show-desktop'] } }
+jobs:
+  sd:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy: { fail-fast: false, matrix: { os: [windows-2022, windows-2025] } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-audit --no-fund
+      - shell: pwsh
+        env: { PYTHONUTF8: '1' }
+        run: |
+          $ErrorActionPreference='Continue'
+          ./test/res.ps1 1920 1080
+          pwsh -ExecutionPolicy Bypass -File test/seed.ps1; mkdir out | Out-Null
+          (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2
+          Start-Process notepad.exe; Start-Sleep 4
+          function run($t){ $env:TAG=$t; $p=Start-Process node_modules\electron\dist\electron.exe -ArgumentList @('-r',"$pwd\test\sd.js",'.') -RedirectStandardOutput o.txt -RedirectStandardError e.txt -PassThru; if(!$p.WaitForExit(120000)){"FAIL $t 沒有正常結束"; taskkill /f /t /pid $p.Id|Out-Null}; Get-Content o.txt -Encoding utf8; Get-Content e.txt -Encoding utf8 | Select-String -NotMatch 'ERROR:' | Select -First 8 }
+          Copy-Item lib\win32.js new.js; Copy-Item test_old_win32.js lib\win32.js; run '舊'; Copy-Item new.js lib\win32.js; Start-Sleep 3; run '新'
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with: { name: 'out-${{ matrix.os }}', path: out }
