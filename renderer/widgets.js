@@ -114,11 +114,54 @@ function askPw(then) {
 }
 const needPw = async (fn) => ((await sd.invoke('web:money')).on ? fn() : askPw(fn));
 
+// ───── 待辦、隨記的「查看」：每一則的詳細內容 ─────
+const viewBtn = (fn) => h('button', { class: 'pinbtn nw wadd', onclick: fn }, '查看');
+const drow = (k, v) => h('div', { class: 'drow' }, h('span', { class: 'mut nw' }, k), h('span', null, v));
+let viewing = null; // 開著的詳細視窗，資料有變就重畫
+function detail(title, key, fill) {
+  const box = h('div', { class: 'dlist' }), s = sheet(title, box);
+  s.el.classList.add('sview');
+  viewing = { key, el: s.el, draw: async () => { const kids = await fill(); box.replaceChildren(...kids.filter(Boolean)); } };
+  viewing.draw();
+}
+const reView = (k) => { if (viewing && !viewing.el.isConnected) viewing = null; if (viewing && viewing.key === k) viewing.draw(); };
+sd.on('store:changed', reView);
+const spanOf = (ms) => { const m = Math.max(1, Math.round(ms / 60000)); return m < 60 ? `${m} 分鐘` : m < 1440 ? `${Math.round(m / 60)} 小時` : `${Math.round(m / 1440)} 天`; };
+function todoDetail() {
+  detail('待辦詳細', 'todos', async () => {
+    const all = await sd.invoke('store:get', 'todos', []), now = Date.now();
+    const open = all.filter((t) => !t.done).sort(byAt), done = all.filter((t) => t.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
+    const pct = all.length ? Math.round(done.length / all.length * 100) : 0;
+    const due = (t) => t.at + (t.hasTime ? 0 : 86399999); // 沒寫時間的算到那天結束
+    const card = (t) => {
+      const late = !t.done && t.at != null && due(t) < now;
+      const prog = t.done ? '已完成' : t.at == null ? '未完成' : late ? `未完成，逾期 ${spanOf(now - due(t))}` : `未完成，還有 ${spanOf(due(t) - now)}`;
+      return h('div', { class: 'dcard' }, h('div', { class: 'dhead' }, h('span', { class: 'dst nw ' + (t.done ? 'ok' : late ? 'late' : 'wait') }, t.done ? '已完成' : late ? '已逾期' : '未完成'), h('span', { class: 'dtext' }, t.text)),
+        drow('進度', prog), drow('預定時間', t.at != null ? fmtDate(t.at, t.hasTime) : '沒有設定'), drow('建立時間', t.made ? fmtDate(t.made) : '沒有紀錄'),
+        drow('完成時間', t.done ? (t.doneAt ? fmtDate(t.doneAt) : '沒有紀錄') : '還沒完成'));
+    };
+    if (!all.length) return [h('div', { class: 'mut tempty' }, '還沒有待辦')];
+    return [h('div', { class: 'dsum' }, h('span', null, `全部 ${all.length} 件，完成 ${done.length} 件`), h('span', { class: 'nw' }, pct + '%'), h('div', { class: 'dbar' }, h('i', { style: `width:${pct}%` }))),
+      open.length && h('div', { class: 'tsec' }, '未完成'), ...open.map(card), done.length && h('div', { class: 'tsec' }, '已完成'), ...done.map(card)];
+  });
+}
+function memoDetail() {
+  detail('隨記詳細', 'notes', async () => {
+    const all = await sd.invoke('note:list');
+    if (!all.length) return [h('div', { class: 'mut tempty' }, '還沒有隨記')];
+    return [h('div', { class: 'dsum' }, h('span', null, `全部 ${all.length} 則`)), ...all.map((n) => {
+      const st = n.saving ? ['wait', '記帳中'] : n.led ? ['late', '還沒記帳'] : n.cloud ? ['ok', '已在雲端'] : ['wait', '存在這台電腦'];
+      return h('div', { class: 'dcard' }, h('div', { class: 'dhead' }, h('span', { class: 'dst nw ' + st[0] }, st[1]), h('span', { class: 'dtext' }, n.text)),
+        drow('建立時間', n.made ? fmtDate(n.made) : '沒有紀錄'), n.err && drow('狀況', n.err));
+    })];
+  });
+}
+
 // ───── 待辦 ─────
 async function renderTodo(c, mode) {
   let edit = null, seq = 0; // edit：正在輸入的那一則（'new'＝新增）
   const add = h('button', { class: 'pinbtn nw wadd', onclick: () => { edit = 'new'; draw(true); } }, '＋ 新增');
-  c.title.after(add);
+  c.title.after(viewBtn(todoDetail), add);
   const end = () => { edit = null; draw(true); };
   const list = h('div', { class: 'tlist' }), note = h('div', { class: 'tnote mut' });
   c.body.append(list, note);
@@ -309,7 +352,7 @@ async function renderMusic(c, mode) {
 async function renderMemo(c, mode) {
   let edit = null, seq = 0, tip = '', tipT = null;
   const add = h('button', { class: 'pinbtn nw wadd', onclick: () => { edit = 'new'; draw(true); } }, '＋ 新增');
-  c.title.after(add);
+  c.title.after(viewBtn(memoDetail), add);
   const end = () => { edit = null; draw(true); };
   const list = h('div', { class: 'tlist' }), note = h('div', { class: 'tnote mut' });
   c.body.append(list, note);
