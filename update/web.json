@@ -1,14 +1,14 @@
 {
- "native": 7,
- "version": "1.0.9",
+ "native": 8,
+ "version": "1.0.10",
  "files": {
   "capsule.html": "fd6e5370c746ef189ce3e23ea9a20a7296dde048931268e798a8f2c8f2703304",
   "capsule.js": "6da465d8f845e6b41c0614715292d14dce68b7a9346f8ac939163d3edad440c2",
   "clip.html": "3102456721ecee3cccede0e8661731fbac0584a5a419448e87351ad5c2849406",
   "clip.js": "13de09aff140764f35e9d1e40ab7d186c994c0c92e43fd94f28d6b9735138557",
   "common.js": "e5a621cefad06e7b3c5215bfb7fc39c1d13ee5d280ec037909848e4c4e395093",
-  "fence.html": "f4cb9ed246b910cbde0da2c8cd45ce009c93bd5ba58684e8285fb1e419046a7f",
-  "fence.js": "fc1664722458d9da313691623b34c79454e63ded742ddb23eee74d7a7318c599",
+  "fence.html": "f6ae8b5b041a8359df9e4f980ab76bbc6c708ef9a4ba74a2ab51a9146604b570",
+  "fence.js": "3ac2b0d96a712a596ce289c26d2bc14459c381b02ad78e5c934fa562bd29ee4d",
   "fonts/LICENSE-Huninn.txt": "b4b3aa4617579ebb0a834598debb117a940efab42a95fd898a579cf6edbfa4fe",
   "fonts/files/huninn-chinese-traditional-400-normal-1.woff2": "c747afcc057dbaf0ff7f0afc7c9e5d59b056175d4915cf1e8ff6d50ead6cb29b",
   "fonts/files/huninn-chinese-traditional-400-normal-10.woff2": "cf7824e5ac16eb822fb441fd8776e7acf0cd3a668a3438656a1f3721d1a60e27",

@@ -378,6 +378,7 @@ function fenceMenu(win, id) {
     } },
     { type: 'separator' },
     { label: '一鍵收納（桌面同類型放同一格）', click: tidy },
+    { label: '移除這個框框（圖示回到原本的分類，檔案不動）', visible: !!f.own, click: () => dropOwn(f) },
     { label: '移除這個格子（資料夾和檔案不動）', visible: !f.cat, click: () => {
       store.set('fences', fences.filter((x) => x.id !== id));
       win.close();
@@ -385,13 +386,29 @@ function fenceMenu(win, id) {
   ]).popup({ window: win });
 }
 
-async function addFence() {
-  const r = await dialog.showOpenDialog({ title: '選擇要對應的資料夾', properties: ['openDirectory'] });
-  if (r.canceled || !r.filePaths[0]) return;
+// 新增空框框：桌面圖示自己拖進來，檔案留在桌面（own：自己新增的，空的也留著）
+const naming = new Set();
+function addFence() {
   const fences = store.get('fences', []);
-  const used = new Set(fences.map((f) => f.color));
-  const f = { id: uid(), name: path.basename(r.filePaths[0]) || r.filePaths[0], folder: r.filePaths[0], color: COLORS.find((c) => !used.has(c)) || 'k' };
-  addAndPlace(fences, [f]);
+  const used = new Set(fences.map((f) => f.color)), names = new Set(fences.map((f) => f.name));
+  let name = '新框框';
+  for (let i = 2; names.has(name); i++) name = '新框框 ' + i;
+  const id = uid();
+  naming.add(id); // 畫好後直接讓使用者取名字
+  addAndPlace(fences, [{ id, name, cat: 'own-' + id, own: true, color: COLORS.find((c) => !used.has(c)) || 'k' }]);
+}
+// 移除自己新增的框框：裡面的圖示回到原本的分類，檔案不動
+async function dropOwn(f) {
+  store.set('fences', store.get('fences', []).filter((x) => x.id !== f.id));
+  const m = store.get('placed', {});
+  for (const p of Object.keys(m)) if (m[p] === f.cat) delete m[p];
+  store.set('placed', m);
+  editOrder((o) => { delete o[f.cat]; });
+  catRev.delete(f.cat);
+  dropping.add(f.id);
+  const w = fenceWins.get(f.id);
+  if (w && !w.isDestroyed()) w.close();
+  await refreshSoon();
 }
 
 // 把新格子放進空位，原有的格子不動；空位不夠、或原本一格都沒有，就全部重新排列
@@ -418,6 +435,7 @@ function addAndPlace(fences, added) {
 const skipName = (n) => /^(desktop\.ini|thumbs\.db)$/i.test(n);
 let desk = null; // { real: 清單來自檔案總管, items }
 const catRev = new Map(), shown = new Map(), dropping = new Set();
+const catKeys = () => [...CATS.map((c) => c.key), ...store.get('fences', []).filter((f) => f.own).map((f) => f.cat)];
 const itemsOf = (cat) => (desk ? desk.items.filter((i) => i.cat === cat) : []);
 
 async function readFolder(dir) {
@@ -458,7 +476,7 @@ async function readDesk() {
 }
 
 function remember(f) {
-  if (!f.cat) return;
+  if (!f.cat || f.own) return;
   const m = store.get('catMemo', {});
   m[f.cat] = { name: f.name, color: f.color, r: f.r, min: f.min, m: f.m };
   store.set('catMemo', m);
@@ -467,7 +485,7 @@ function remember(f) {
 function syncFences() {
   const have = new Set(desk.items.map((i) => i.cat));
   const all = store.get('fences', []);
-  const fences = all.filter((f) => !f.cat || have.has(f.cat));
+  const fences = all.filter((f) => !f.cat || f.own || have.has(f.cat));
   for (const f of all) if (!fences.includes(f)) { remember(f); dropping.add(f.id); const w = fenceWins.get(f.id); if (w && !w.isDestroyed()) w.close(); }
   const memo = store.get('catMemo', {});
   const added = CATS.filter((c) => have.has(c.key) && !fences.some((f) => f.cat === c.key))
@@ -481,7 +499,8 @@ let refreshing = null;
 function applyPlaced() {
   const m = store.get('placed', {});
   if (!Object.keys(m).length) return;
-  for (const i of desk.items) if (m[i.path]) i.cat = m[i.path];
+  const keys = new Set(catKeys());
+  for (const i of desk.items) if (keys.has(m[i.path])) i.cat = m[i.path];
   if (desk.real) { // 檔案已經不在桌面的就不用記了
     const now = new Set(desk.items.map((i) => i.path)), gone = Object.keys(m).filter((p) => !now.has(p) && !fs.existsSync(p));
     if (gone.length) { for (const p of gone) delete m[p]; store.set('placed', m); }
@@ -568,9 +587,9 @@ async function doRefresh() {
 // 記下每個分類現在有哪些項目，回傳有變動的分類
 function markCats(real) {
   const changed = [];
-  for (const c of CATS) {
-    const rev = (real ? 'r' : 'f') + itemsOf(c.key).map((i) => i.path + '|' + i.name + '|' + i.isDir).sort().join('\n');
-    if (catRev.get(c.key) !== rev) { catRev.set(c.key, rev); changed.push(c.key); }
+  for (const key of catKeys()) {
+    const rev = (real ? 'r' : 'f') + itemsOf(key).map((i) => i.path + '|' + i.name + '|' + i.isDir).sort().join('\n');
+    if (catRev.get(key) !== rev) { catRev.set(key, rev); changed.push(key); }
   }
   return changed;
 }
@@ -578,12 +597,12 @@ function markCats(real) {
 // 每個分類格子都把自己的項目全部顯示出來了
 function allShown() {
   if (!desk || !desk.real || !desk.items.length) return false;
-  const fences = store.get('fences', []);
-  return CATS.every((c) => {
-    const n = itemsOf(c.key).length;
+  const fences = store.get('fences', []), keys = catKeys();
+  return desk.items.every((i) => keys.includes(i.cat)) && keys.every((key) => {
+    const n = itemsOf(key).length;
     if (!n) return true;
-    const f = fences.find((x) => x.cat === c.key), w = f && fenceWins.get(f.id), s = f && shown.get(f.id);
-    return !!(w && !w.isDestroyed() && w.isVisible() && s && s.rev === catRev.get(c.key) && s.count === n);
+    const f = fences.find((x) => x.cat === key), w = f && fenceWins.get(f.id), s = f && shown.get(f.id);
+    return !!(w && !w.isDestroyed() && w.isVisible() && s && s.rev === catRev.get(key) && s.count === n);
   });
 }
 // 我們隱藏之後又變成顯示（檔案總管沒重開過）：是使用者自己從右鍵選單打開的，照使用者的
@@ -1125,7 +1144,7 @@ function buildTray() {
     { label: '小工具（F7）', click: () => togglePanel() },
     { type: 'separator' },
     { label: '一鍵收納（桌面同類型放同一格）', click: tidy },
-    { label: '新增框框…', click: addFence },
+    { label: '新增框框', click: addFence },
     { label: '顯示桌面原本圖示', type: 'checkbox', checked: !store.get('iconsHide', true), click: (m) => toggleIcons(!m.checked) },
     collecting ? { label: '停止收進桌面散檔', click: stopCollect } : { label: '收進桌面散檔', click: () => startCollect() },
     { label: '重新排列格子', click: rearrange },
@@ -1166,7 +1185,11 @@ handle('fence:items', async (e, id) => {
 handle('file:thumb', (e, p, mtime) => fileThumb(p, mtime));
 handle('fence:pick', (e, id, what) => { const f = store.get('fences', []).find((x) => x.id === id); if (f) Menu.buildFromTemplate(what === 'view' ? viewItems(f) : sortItems(f)).popup({ window: BrowserWindow.fromWebContents(e.sender) }); });
 handle('file:icon', (e, p, large) => fileIcon(p, large));
-handle('fence:shown', (e, id, rev, count) => { shown.set(id, { rev, count }); return hideIcons(); });
+handle('fence:shown', (e, id, rev, count) => {
+  shown.set(id, { rev, count });
+  if (naming.delete(id)) { const w = BrowserWindow.fromWebContents(e.sender); w.focus(); w.webContents.send('fence:rename'); }
+  return hideIcons();
+});
 const openItem = (p) => { if (p.startsWith('::')) spawn('explorer.exe', ['shell:' + p], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref(); else return shell.openPath(p); };
 handle('file:open', (e, p) => openItem(p));
 handle('file:menu', (e, id, paths) => {
@@ -1198,11 +1221,12 @@ handle('fence:rename', (e, id, name) => {
   if (f && name.trim()) { f.name = name.trim(); remember(f); store.set('fences', fences); }
   return true;
 });
-handle('fence:resize', (e, id, b) => {
+handle('fence:resize', (e, id, b, dir = 'se') => {
   const win = BrowserWindow.fromWebContents(e.sender);
   if (!win) return;
-  const a = areaOf(win.getBounds());
-  const nb = layout.limitResize(win.getBounds(), { width: Math.round(clamp(b.width, MIN_DRAG.w, a.width)), height: Math.round(clamp(b.height, MIN_DRAG.h, a.height)) }, obstacles(id), a);
+  const cur = spot.get(id) || win.getBounds(), a = areaOf(cur); // 用記住的大小，螢幕縮放的進位才不會讓對邊跑掉
+  const size = (k, v, min) => Math.round(clamp(v, Math.min(min, cur[k]), a[k]));
+  const nb = layout.resizeEdge(cur, { width: /[we]/.test(dir) ? size('width', b.width, MIN_DRAG.w) : cur.width, height: /[ns]/.test(dir) ? size('height', b.height, MIN_DRAG.h) : cur.height }, obstacles(id), a, dir);
   putFence(id, nb);
   saveBounds(id, nb);
 });

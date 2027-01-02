@@ -42,7 +42,7 @@ function render(my) {
   mm.title = info.min ? '放大（回到原本的位置和大小）' : '縮小';
   mm.setAttribute('aria-label', info.min ? '放大' : '縮小');
   $('ficon').innerHTML = ICON.folder;
-  $('name').textContent = info.name;
+  if ($('name')) $('name').textContent = info.name; // 正在改名時先不動
   $('path').classList.toggle('hide', !!info.cat);
   $('path').textContent = '對應資料夾　' + info.folder;
   $('path').title = info.folder || '';
@@ -58,7 +58,7 @@ function render(my) {
   body.innerHTML = '';
   if (items && items.error) { $('count').textContent = ''; body.append(h('div', { class: 'empty' }, items.error)); return; }
   $('count').textContent = items.length + ' 個';
-  if (!items.length) body.append(h('div', { class: 'empty' }, info.collect ? '按「收進散檔」把桌面檔案收進來' : info.cat ? '桌面上沒有這類項目' : '資料夾是空的'));
+  if (!items.length) body.append(h('div', { class: 'empty' }, info.collect ? '按「收進散檔」把桌面檔案收進來' : info.own ? '把桌面圖示拖進來' : info.cat ? '桌面上沒有這類項目' : '資料夾是空的'));
   for (const it of items) {
     const img = h('img', { alt: '' });
     const t = h('div', { class: 'tile' + (keep.has(it.path) ? ' sel' : ''), draggable: 'true', 'data-p': it.path, 'data-n': it.name, title: it.sys ? it.name : `${it.name}\n修改時間 ${fmtDate(it.mtime)}${it.isDir ? '' : '\n大小 ' + fmtSize(it.size)}` }, img, ...tileText(it, view));
@@ -163,6 +163,7 @@ $('head').addEventListener('contextmenu', (e) => { e.preventDefault(); sd.invoke
 sd.on('fence:changed', load);
 sd.on('fence:rename', () => {
   const name = $('name');
+  if (!name) return;
   const inp = h('input', { value: info.name, 'aria-label': '格子名稱' });
   name.replaceWith(inp);
   inp.focus(); inp.select();
@@ -197,21 +198,36 @@ sd.on('collect:progress', (p) => {
   } else { $('p2').textContent = p.phase === 'copy' ? '複製中' : '核對中'; $('p2').className = 'nw mut'; }
 });
 
-// 右下角拖曳調整大小
-$('grip').addEventListener('pointerdown', async (e) => {
-  e.preventDefault();
-  const g = e.currentTarget;
-  g.setPointerCapture(e.pointerId);
-  const start = await sd.invoke('fence:bounds');
-  const sx = e.screenX, sy = e.screenY;
-  let pend = null, raf = 0;
-  const move = (ev) => {
-    pend = { x: start.x, y: start.y, width: start.width + (ev.screenX - sx), height: start.height + (ev.screenY - sy) };
-    if (!raf) raf = requestAnimationFrame(() => { raf = 0; sd.invoke('fence:resize', id, pend); });
-  };
-  const up = () => { g.removeEventListener('pointermove', move); g.removeEventListener('pointerup', up); if (pend) sd.invoke('fence:resize', id, pend); };
-  g.addEventListener('pointermove', move);
-  g.addEventListener('pointerup', up);
-});
+// 四邊、四角拖曳調整寬度和高度
+function resizeBy(el, dir) {
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button) return;
+    e.preventDefault(); e.stopPropagation();
+    el.setPointerCapture(e.pointerId);
+    const width = innerWidth, height = innerHeight, sx = e.screenX, sy = e.screenY;
+    const kx = dir.includes('w') ? -1 : 1, ky = dir.includes('n') ? -1 : 1;
+    let pend = null, raf = 0;
+    const send = () => { raf = 0; sd.invoke('fence:resize', id, pend, dir); };
+    const move = (ev) => {
+      if (!pend && Math.abs(ev.screenX - sx) < 3 && Math.abs(ev.screenY - sy) < 3) return; // 只是點一下，不改大小
+      pend = { width: width + (ev.screenX - sx) * kx, height: height + (ev.screenY - sy) * ky };
+      if (!raf) raf = requestAnimationFrame(send);
+    };
+    const up = () => {
+      for (const t of ['pointerup', 'pointercancel']) el.removeEventListener(t, up);
+      el.removeEventListener('pointermove', move);
+      if (raf) cancelAnimationFrame(raf);
+      if (pend) send();
+    };
+    el.addEventListener('pointermove', move);
+    for (const t of ['pointerup', 'pointercancel']) el.addEventListener(t, up);
+  });
+}
+resizeBy($('grip'), 'se');
+for (const d of ['n', 's', 'w', 'e', 'nw', 'ne', 'sw', 'se']) {
+  const el = h('div', { class: 'edge ' + d, title: d.length > 1 ? '拖曳調整寬度和高度' : /[we]/.test(d) ? '拖曳調整寬度' : '拖曳調整高度' });
+  document.body.append(el);
+  resizeBy(el, d);
+}
 
 load();
