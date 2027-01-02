@@ -10,7 +10,7 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win nsis --x64 --publish never"
+    "dist": "node scripts/fix-nsis.js && electron-builder --win nsis --x64 --publish never"
   },
   "dependencies": {
     "koffi": "2.16.4",
