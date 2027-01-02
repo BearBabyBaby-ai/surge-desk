@@ -287,7 +287,7 @@ function createFence(f, b) {
   win.loadFile(page('fence.html'), { query: { id: f.id } });
   win.once('ready-to-show', () => { win.showInactive(); win32.pinToDesktop(win); });
   // Windows 的右鍵只會傳到視窗、不會傳到畫面裡，所以把滑鼠位置交給 fence.js 看是按在圖示還是框框
-  win.on('system-context-menu', (e) => { e.preventDefault(); const p = screen.getCursorScreenPoint(), b = win.getBounds(); win.webContents.send('fence:ctx', [p.x - b.x, p.y - b.y]); });
+  win.on('system-context-menu', (e) => { e.preventDefault(); win32.releaseMouse(); const p = screen.getCursorScreenPoint(), b = win.getBounds(); win.webContents.send('fence:ctx', [p.x - b.x, p.y - b.y]); });
   win.on('close', (e) => { if (f.cat && !quitting && !dropping.has(f.id)) e.preventDefault(); }); // 桌面圖示在裡面，不讓 Alt+F4 關掉
   win.webContents.on('render-process-gone', () => { shown.delete(f.id); showIcons(); if (!quitting) setTimeout(() => { if (!win.isDestroyed()) win.reload(); }, 1000); });
   win.on('closed', () => { shown.delete(f.id); dropping.delete(f.id); if (fenceWins.get(f.id) !== win) return; fenceWins.delete(f.id); spot.delete(f.id); unwatchFence(f.id); });
@@ -453,6 +453,15 @@ function deskDirs() {
   if (pub && fs.existsSync(pub)) list.push(pub);
   return list;
 }
+// 檔案已經在桌面資料夾、檔案總管卻漏了沒顯示：請它重新整理一次（隱藏檔本來就不顯示，所以同一批最多請三次）
+let missed = { key: '', n: 0 };
+function nudge(files, list) {
+  const now = new Set(list.map((i) => i.path.toLowerCase())), key = files.map((f) => f.path).filter((p) => !now.has(p.toLowerCase())).sort().join('|');
+  if (key !== missed.key) missed = { key, n: 0 };
+  if (!key || missed.n >= 3) return;
+  missed.n++;
+  desktop.nudge(deskDirs()).then(() => setTimeout(refreshSoon, 1500), () => {});
+}
 async function readDesk() {
   let files = null;
   for (const d of deskDirs()) { try { files = (files || []).concat(await readFolder(d)); } catch (e) {} }
@@ -467,6 +476,7 @@ async function readDesk() {
       };
       for (let i = 0; i < 4 && partial(); i++) { await new Promise((ok) => setTimeout(ok, 400)); list = await desktop.items(); }
       if (!list.length && files && files.length) return null; // 檔案總管正在重新整理，等下一次
+      if (files) nudge(files, list);
       const items = [];
       for (const i of list) {
         if (!i.sys && skipName(path.basename(i.path))) continue;
@@ -756,7 +766,7 @@ function settleCapsule() {
 function createCapsule() {
   capsuleWin = baseWin({ width: 640, height: 68 });
   placeCapsule();
-  capsuleWin.on('system-context-menu', (e) => e.preventDefault());
+  capsuleWin.on('system-context-menu', (e) => { e.preventDefault(); win32.releaseMouse(); });
   capsuleWin.loadFile(page('capsule.html'));
   capsuleWin.once('ready-to-show', () => { placeCapsule(); capsuleWin.showInactive(); win32.pinToDesktop(capsuleWin); });
 }
