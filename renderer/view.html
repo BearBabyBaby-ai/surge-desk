@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'">
+<title>待辦、隨記詳細內容</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+body { padding: 10px; }
+.box { height: 100%; border-radius: var(--r-card); background: rgba(255,255,255,.88); display: flex; flex-direction: column; overflow: hidden; }
+.top { height: 72px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 22px; -webkit-app-region: drag; }
+.top img { width: 44px; height: 44px; border-radius: 50%; }
+.main { flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--line); }
+.left { width: 38%; min-width: 300px; max-width: 420px; flex: none; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; border-right: 1px solid var(--line); }
+.day { font-size: var(--f-small); color: var(--mut); padding: 4px 4px 0; }
+.it { min-height: 62px; border-radius: 16px; background: rgba(255,255,255,.75); border: 1.5px solid var(--glass-b); display: flex; align-items: center; gap: 10px; padding: 8px 12px; cursor: default; }
+.it.sel { background: rgba(47,174,151,.12); border-color: var(--teal); }
+.txt { flex: 1; min-width: 0; }
+.txt .l1 { display: flex; align-items: center; gap: 8px; }
+.txt .l2 { font-size: var(--f-body); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.right { flex: 1; min-width: 0; padding: 20px 26px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; }
+.pv { flex: 1; min-height: 76px; border-radius: var(--r-panel); background: rgba(255,255,255,.7); border: 1.5px solid var(--glass-b); display: flex; align-items: center; justify-content: center; overflow: auto; padding: 14px; }
+.pv img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
+.pv pre { margin: 0; align-self: stretch; width: 100%; white-space: pre-wrap; word-break: break-word; font-family: inherit; font-size: 15px; line-height: 24px; user-select: text; }
+.top { background: var(--p); }
+.top .title { color: var(--t); }
+.x { margin-left: auto; width: 36px; height: 36px; border: 0; border-radius: 50%; background: rgba(255,255,255,.75); color: var(--t); cursor: pointer; display: flex; align-items: center; justify-content: center; -webkit-app-region: no-drag; }
+.x:hover { background: #fff; } .x svg { width: 13px; height: 13px; }
+.it.sel { background: var(--l); border-color: var(--s); }
+.l1 .when { margin-left: auto; font-size: 12px; }
+.rh { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 17px; flex: none; }
+.pv { align-items: flex-start; padding: 18px 20px; }
+.pv pre { font-size: 18px; line-height: 30px; }
+.info { flex: none; display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; padding: 14px 18px; border-radius: var(--r-panel); background: var(--l); border: 1.5px solid var(--s); font-size: 15px; line-height: 24px; }
+.info > :nth-child(odd) { color: var(--mut); white-space: nowrap; }
+.acts { display: flex; gap: 10px; justify-content: flex-end; flex: none; }
+.empty { color: var(--mut); text-align: center; padding-top: 30px; font-size: var(--f-sub); }
+.foot { height: 42px; flex: none; display: flex; align-items: center; gap: 18px; padding: 0 22px; border-top: 1px solid var(--line); font-size: var(--f-small); color: var(--mut); }
+</style>
+</head>
+<body>
+<div class="box glass">
+  <div class="top"><img src="img/logo.png" alt=""><span class="title nw" id="name"></span><span class="mut nw" id="sum"></span><button class="x" id="x" aria-label="關閉" title="關閉"></button></div>
+  <div class="main"><div class="left" id="left"></div><div class="right" id="right"></div></div>
+  <div class="foot"><span class="nw">↑↓ 選擇</span><span class="nw">Esc 關閉</span></div>
+</div>
+<script src="common.js"></script>
+<script src="view.js"></script>
+</body>
+</html>

@@ -41,7 +41,7 @@ const page = (file) => path.join(U.dir(), file); // 畫面檔位置：有線上�
 const PRELOAD = path.join(__dirname, 'preload.js');
 let store;
 const fenceWins = new Map();
-let capsuleWin = null, sideWin = null, panelWin = null, searchWin = null, clipWin = null, playerWin = null, musicWin = null, settingsWin = null, tray = null;
+let capsuleWin = null, sideWin = null, panelWin = null, searchWin = null, clipWin = null, viewWin = null, playerWin = null, musicWin = null, settingsWin = null, tray = null;
 let quitting = false;
 
 const WIDGETS = ['todo', 'weather', 'music', 'memo', 'lunar'];
@@ -960,6 +960,15 @@ function toggleClip() {
   if (w) pasteTarget = fg;
 }
 
+// 待辦、隨記的「查看」：同一個視窗，kind 是 todo 或 memo
+let viewKind = 'todo';
+function openView(kind) {
+  kind = kind === 'memo' ? 'memo' : 'todo';
+  if (kind === viewKind && justHid(viewWin)) return; // 再按一次同一個「查看」＝關掉
+  viewKind = kind;
+  popup(() => viewWin, (x) => { viewWin = x; }, 'view.html', () => centerBounds(0.7, 0.8, 1080, 780, 720, 500));
+}
+
 // ───── 全磁碟搜尋 ─────
 let indexer = null;
 let indexState = { count: 0, done: false };
@@ -1190,6 +1199,8 @@ handle('note:save', async (e, id, text) => {
   if (n.cloud) syncTodo();
   return {};
 });
+handle('note:view', (e, kind) => openView(kind));
+handle('note:viewKind', () => viewKind);
 handle('note:book', (e, id) => bookNote(id));
 handle('note:del', (e, id) => { const n = notes().find((x) => x.id === id); if (!n || saving.has(id)) return; if (n.cloud) queue(id, 'del'); setNote(id, null); if (n.cloud) syncTodo(); });
 handle('note:cloud', async (e, id) => {

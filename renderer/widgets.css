@@ -145,22 +145,3 @@
 .crow { display: flex; align-items: center; gap: 10px; min-height: 25px; padding: 3px 12px; border-radius: 13px; font-size: var(--f-sub); }
 .crow .cn { flex: 1; min-width: 0; line-height: 18px; overflow-wrap: anywhere; }
 @media (max-height: 760px) { .lcell { height: 34px; } .lcell .ll { font-size: 10px; line-height: 11px; } .lcell .ld { line-height: 15px; } }
-/* 待辦、隨記的「查看」：詳細內容 */
-.sview { align-items: stretch; }
-.sview .sbox { max-width: 460px; max-height: 100%; display: flex; flex-direction: column; flex: 0 1 auto; }
-.sview .shead { flex: none; }
-.sview .sbody { overflow-y: auto; min-height: 0; }
-.dlist { display: flex; flex-direction: column; gap: 8px; }
-.dsum { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; font-size: var(--f-body); }
-.dbar { flex: 1 0 100%; height: 8px; border-radius: 999px; background: #e9ecef; overflow: hidden; }
-.dbar i { display: block; height: 100%; border-radius: 999px; background: var(--teal); }
-.dcard { background: #fff; border: 1px solid rgba(229,169,58,.4); border-radius: 16px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
-.dhead { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 2px; }
-.dtext { flex: 1; min-width: 0; font-size: var(--f-body); line-height: 22px; white-space: pre-wrap; word-break: break-word; user-select: text; }
-.dst { font-size: var(--f-small); line-height: 20px; margin-top: 1px; padding: 0 9px; border-radius: 999px; flex: none; }
-.dst.ok { background: #cdeee2; color: #0f6f5f; }
-.dst.wait { background: #fcefcb; color: #8f5f10; }
-.dst.late { background: #fde0e0; color: #b02a2a; }
-.drow { display: flex; gap: 12px; font-size: var(--f-sub); line-height: 20px; }
-.drow > :first-child { width: 4.2em; flex: none; }
-.drow > :last-child { min-width: 0; word-break: break-word; }
