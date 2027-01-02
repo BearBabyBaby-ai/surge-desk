@@ -1088,7 +1088,8 @@ const webpost = async (url, body) => { const r = await net.fetch(url, { method: 
 const webos = new WebOS(webpost, {
   get: () => { try { return safeStorage.decryptString(Buffer.from(store.get('webPw', ''), 'base64')); } catch (e) { return ''; } },
   set: (v) => store.set('webPw', v ? safeStorage.encryptString(v).toString('base64') : '')
-}, () => broadcast('web:changed'));
+}, () => { broadcast('web:changed'); if (pwOn !== webos.on()) { pwOn = webos.on(); broadcast('cal:changed'); } }); // 輸入密碼或登出，月曆的生日馬上跟著出現或收起來
+let pwOn = null;
 let webTimer = null;
 async function webTick() { // 收支每 5 分鐘重讀，別的地方記的也看得到
   clearTimeout(webTimer);
@@ -1432,7 +1433,7 @@ handle('collect:stop', stopCollect);
 handle('store:get', (e, key, def) => store.get(key, def));
 handle('store:set', (e, key, val) => { store.set(key, val); broadcast('store:changed', key); if (key === 'pins') { placeSide(); layoutFences(); } return true; });
 handle('todo:parse', (e, text) => todoparse.parse(text));
-handle('lunar:month', (e, y, m) => ({ ...calendar.month(y, m, cloud), next: calendar.next(cloud) }));
+handle('lunar:month', (e, y, m) => { const c = webos.on() ? cloud : cloud.filter((x) => x.kind !== 'bday'); return { ...calendar.month(y, m, c), next: calendar.next(c) }; }); // 生日要輸入連線密碼才顯示
 let weatherCache = null;
 handle('weather:get', async (e, force) => {
   const loc = store.get('weatherLoc', { name: '馬公', lat: 23.5711, lon: 119.5793 });

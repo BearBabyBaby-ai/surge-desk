@@ -5,7 +5,7 @@ const sw = (label, op, on, arg) => h('button', { class: 'row' + (on ? ' on' : ''
 let typing = false;
 function pwRow(s) { // 記帳、待辦雲端用的連線密碼
   if (s.webOn) return [h('div', { class: 'row still' }, s.todo === 'old' ? '已連線（雲端程式還沒更新，待辦先存在這台電腦）' : '記帳、待辦已連線', h('button', { class: 'btn sm k', onclick: async () => { await sd.invoke('settings:do', 'webOut'); draw(); } }, '登出'))];
-  if (!typing) return [h('button', { class: 'row', onclick: () => { typing = true; draw(); } }, '輸入連線密碼', h('span', { class: 'k' }, '記帳、待辦雲端'))];
+  if (!typing) return [h('button', { class: 'row', onclick: () => { typing = true; draw(); } }, '輸入連線密碼', h('span', { class: 'k' }, '生日、收支、待辦'))];
   const inp = h('input', { class: 'field', type: 'password', placeholder: '跟熊寶WebOS 同一組', 'aria-label': '連線密碼' }), msg = h('span', { class: 'k' });
   const go = async () => { if (!inp.value.trim()) return; msg.textContent = '連線中…'; const r = await sd.invoke('web:login', inp.value); if (r.ok) { typing = false; draw(); } else msg.textContent = r.error; };
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });

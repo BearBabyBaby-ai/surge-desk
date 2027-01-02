@@ -1,6 +1,6 @@
 {
- "native": 12,
- "version": "1.0.14",
+ "native": 13,
+ "version": "1.0.15",
  "files": {
   "capsule.html": "fd6e5370c746ef189ce3e23ea9a20a7296dde048931268e798a8f2c8f2703304",
   "capsule.js": "6da465d8f845e6b41c0614715292d14dce68b7a9346f8ac939163d3edad440c2",
@@ -135,7 +135,7 @@
   "search.html": "ff16c6b409a8d9be5f5f49cbd2481a82c1cc59381d603b20f851c46bbd2eb0a3",
   "search.js": "2234d92ba11171469761e6c65d78750a44b10d95f8b1b5bab92c22af7b42eec7",
   "settings.html": "985d73ff089df4e9c09eb7cfaf85cb1e03beeb215b19984f7683df30b5f2d5d4",
-  "settings.js": "537264179cd43c71d3929c772c0056f950a7035ae2e4b0bb4ebf41b014f492e9",
+  "settings.js": "6a8f2c562cff8a36b3626ab968ebb308e7f24e26d0daee42cff52b7c67552bc5",
   "side.html": "877df7c455beb5a966b238bbb19773507194393acd974015a951325d98efc121",
   "side.js": "52d31bf442b82e297336ed59f58c350b84efad52184ffa9107286a65feeefa75",
   "theme.css": "e827d2e2ee77fe60ecf134784783dd371b836a55d073f2e4e255341a23d25f28",
