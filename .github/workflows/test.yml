@@ -2,7 +2,7 @@ name: test
 on: { push: { branches: ['claude/**'] } }
 jobs:
   app:
-    if: ${{ !contains(github.event.head_commit.message, '只驗檢視') && !contains(github.event.head_commit.message, '只驗月曆') }}
+    if: ${{ !contains(github.event.head_commit.message, '只驗檢視') && !contains(github.event.head_commit.message, '只驗月曆') && !contains(github.event.head_commit.message, '只驗右鍵') }}
     runs-on: windows-latest
     timeout-minutes: 15
     strategy:
@@ -40,7 +40,7 @@ jobs:
           foreach($n in 'fresh','shown'){ ./test/b64.ps1 "out/$n.png" }
           exit 0
   drag:
-    if: ${{ !contains(github.event.head_commit.message, '只驗檢視') && !contains(github.event.head_commit.message, '只驗月曆') }}
+    if: ${{ !contains(github.event.head_commit.message, '只驗檢視') && !contains(github.event.head_commit.message, '只驗月曆') && !contains(github.event.head_commit.message, '只驗右鍵') }}
     runs-on: windows-latest
     timeout-minutes: 10
     strategy:
@@ -100,6 +100,7 @@ jobs:
           ./test/b64.ps1 out/files.png
           exit 0
   six:
+    if: ${{ !contains(github.event.head_commit.message, '只驗右鍵') }}
     runs-on: windows-latest
     timeout-minutes: 12
     strategy:
@@ -121,7 +122,7 @@ jobs:
           foreach($n in 'six','remind'){ ./test/b64.ps1 "out/$n.png" }
           exit 0
   installer:
-    if: ${{ !contains(github.event.head_commit.message, '只驗檢視') && !contains(github.event.head_commit.message, '只驗月曆') }}
+    if: ${{ !contains(github.event.head_commit.message, '只驗檢視') && !contains(github.event.head_commit.message, '只驗月曆') && !contains(github.event.head_commit.message, '只驗右鍵') }}
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -162,4 +163,26 @@ jobs:
           if(Test-Path $e.FullName){"FAIL 檔案還在"}else{"PASS 已解除安裝"}
           ./test/b64.ps1 out/installed.png
           "桌面項目 $((Get-ChildItem ([Environment]::GetFolderPath('Desktop'))).Count)"
+          exit 0
+  rc:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix: { m: ['1366 768 1', '1920 1080 1', '1920 1080 1.25'] }
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-audit --no-fund
+      - shell: pwsh
+        env: { PYTHONUTF8: '1' }
+        run: |
+          $ErrorActionPreference='Continue'
+          $m='${{ matrix.m }}'.Split(' ')
+          ./test/res.ps1 $m[0] $m[1]
+          pwsh -ExecutionPolicy Bypass -File test/seed.ps1
+          function run(){ $p=Start-Process node_modules\electron\dist\electron.exe -ArgumentList @('-r',"$pwd\test\rc.js","--force-device-scale-factor=$($m[2])",'.') -RedirectStandardOutput o.txt -RedirectStandardError e.txt -PassThru; if(!$p.WaitForExit(90000)){'FAIL 沒有正常結束'; taskkill /f /t /pid $p.Id|Out-Null}; Get-Content o.txt -Encoding utf8; Get-Content e.txt -Encoding utf8 | Select-String -NotMatch 'ERROR:' | Select -First 8 }
+          run
+          node -e "const f=require('fs');let s=f.readFileSync('main.js','utf8');const a='win.on(\'system-context-menu\', (e) => e.preventDefault());';if(!s.includes(a))console.log('沒換到');s=s.replace(a,'win.on(\'system-context-menu\', (e) => { e.preventDefault(); fenceMenu(win, f.id); });');f.writeFileSync('main.js',s)"
+          "--- 舊版做法"
+          run | % { $_ -replace '^FAIL','舊版沒過' -replace '^PASS','舊版過' }
           exit 0

@@ -286,7 +286,7 @@ function createFence(f, b) {
   win.setBounds(b); // 螢幕有縮放時，新視窗會比指定的大一點，再設一次才準
   win.loadFile(page('fence.html'), { query: { id: f.id } });
   win.once('ready-to-show', () => { win.showInactive(); win32.pinToDesktop(win); });
-  win.on('system-context-menu', (e) => { e.preventDefault(); fenceMenu(win, f.id); });
+  win.on('system-context-menu', (e) => e.preventDefault()); // 右鍵選單由 fence.js 決定：圖示一種、標題一種；這裡再跳一次會蓋掉圖示的選單
   win.on('close', (e) => { if (f.cat && !quitting && !dropping.has(f.id)) e.preventDefault(); }); // 桌面圖示在裡面，不讓 Alt+F4 關掉
   win.webContents.on('render-process-gone', () => { shown.delete(f.id); showIcons(); if (!quitting) setTimeout(() => { if (!win.isDestroyed()) win.reload(); }, 1000); });
   win.on('closed', () => { shown.delete(f.id); dropping.delete(f.id); if (fenceWins.get(f.id) !== win) return; fenceWins.delete(f.id); spot.delete(f.id); unwatchFence(f.id); });
