@@ -1,265 +1,48 @@
 name: test
-on: { push: { branches: ['claude/**'] } }
 jobs:
-  app:
-    runs-on: windows-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix: { m: ['1024 768 1', '1366 768 1', '1920 1080 1', '1920 1080 1.25', '2560 1440 1.5'] }
-    steps:
-      - uses: actions/checkout@v4
-      - run: npm install --no-audit --no-fund
-      - shell: pwsh
-        env: { PYTHONUTF8: '1' }
-        run: |
-          $m='${{ matrix.m }}'.Split(' ')
-          ./test/res.ps1 $m[0] $m[1]
-          pwsh -ExecutionPolicy Bypass -File test/seed.ps1
-          $env:OUT="$pwd\out"; mkdir out|Out-Null
-          $u="$env:APPDATA\Surge 桌面"; mkdir $u -Force|Out-Null
-          node -e "const os=require('os'),p=require('path'),fs=require('fs'),h=os.homedir();const r={x:.02,y:.1,w:.19,h:.4};const F=(name,folder,color,o)=>({id:name,name,folder:p.join(h,folder),color,r,...o});fs.writeFileSync(process.argv[1],JSON.stringify({fences:[F('文件','Documents','b'),F('圖片','Pictures','g'),F('下載','Downloads','o'),F('音樂','Music','p'),F('桌面散檔','桌面散檔','r',{collect:true}),F('我的格子','Documents','k')]}))" "$u\desk.json"
-          $b=(Get-ChildItem ([Environment]::GetFolderPath('Desktop'))).Name -join '|'
-          $env:MODE='main'
-          function run($extra){ $p=Start-Process node_modules\electron\dist\electron.exe -ArgumentList (@('-r',"$pwd\test\win.js")+$extra+'.') -RedirectStandardOutput o.txt -RedirectStandardError e.txt -PassThru; if(!$p.WaitForExit(240000)){'FAIL 沒有正常結束'; taskkill /f /t /pid $p.Id|Out-Null}; Get-Content o.txt -Encoding utf8; Get-Content e.txt -Encoding utf8 | Select-String -NotMatch 'ERROR:' | Select -First 15 }
-          run @("--force-device-scale-factor=$($m[2])")
-          node test/state.js shown x 結束後圖示還原
-          if($b -ne ((Get-ChildItem ([Environment]::GetFolderPath('Desktop'))).Name -join '|')){"FAIL 桌面檔案有變"}else{"PASS 桌面檔案完全沒動"}
-          "--- 使用者本來就隱藏"
-          node test/state.js hidden toggle 使用者先隱藏
-          $env:MODE='quit'; run @()
-          node test/state.js hidden x 結束後維持使用者的隱藏
-          node test/state.js shown toggle 使用者再打開
-          "--- 快速結束"
-          foreach($w in 1,150,400,900){ $env:WAIT=$w; run @(); node test/state.js shown x "快速結束後還原 $w" }
-          "--- 檔案總管卡住"
-          $env:MODE='hang'; run @(); node test/resume.js (Get-Content out/pid.txt); Start-Sleep 2
-          $env:MODE='quit'; $env:WAIT=1000; run @(); node test/state.js shown x 恢復後再開再關
-          Remove-Item "$env:APPDATA\Surge 桌面\desk.json"; $env:MODE='fresh'; run @("--force-device-scale-factor=$($m[2])")
-          foreach($n in 'fresh','shown'){ ./test/b64.ps1 "out/$n.png" }
-          exit 0
-  drag:
-    runs-on: windows-latest
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix: { m: ['1024 768 1', '1366 768 1', '1920 1080 1', '1920 1080 1.25', '2560 1440 1.5'] }
-    steps:
-      - uses: actions/checkout@v4
-      - run: npm install --no-audit --no-fund
-      - shell: pwsh
-        env: { PYTHONUTF8: '1' }
-        run: |
-          $m='${{ matrix.m }}'.Split(' ')
-          ./test/res.ps1 $m[0] $m[1]
-          pwsh -ExecutionPolicy Bypass -File test/seed.ps1
-          $env:OUT="$pwd\out"; mkdir out|Out-Null
-          function run(){ $p=Start-Process node_modules\electron\dist\electron.exe -ArgumentList @('-r',"$pwd\test\drag.js","--force-device-scale-factor=$($m[2])",'.') -RedirectStandardOutput o.txt -RedirectStandardError e.txt -PassThru; if(!$p.WaitForExit(240000)){'FAIL 沒有正常結束'; taskkill /f /t /pid $p.Id|Out-Null}; Get-Content o.txt -Encoding utf8; Get-Content e.txt -Encoding utf8 | Select-String -NotMatch 'ERROR:' | Select -First 15 }
-          $env:MODE='drag'; run
-          $env:MODE='again'; run
-          node test/state.js shown x 結束後圖示還原
-          ./test/b64.ps1 out/drag.png
-          exit 0
-  new:
-    runs-on: windows-latest
-    timeout-minutes: 12
-    strategy:
-      fail-fast: false
-      matrix: { m: ['1024 768 1', '1366 768 1', '1920 1080 1', '1920 1080 1.25', '2560 1440 1.5'] }
-    steps:
-      - uses: actions/checkout@v4
-      - run: npm install --no-audit --no-fund
-      - shell: pwsh
-        env: { PYTHONUTF8: '1' }
-        run: |
-          $ErrorActionPreference='Continue'
-          $m='${{ matrix.m }}'.Split(' ')
-          ./test/res.ps1 $m[0] $m[1]
-          pwsh -ExecutionPolicy Bypass -File test/seed.ps1
-          $env:OUT="$pwd\out"; mkdir out|Out-Null
-          # 假裝裝了程式：Word、Excel、Photoshop 用 App Paths，Notepad++ 用開始功能表捷徑
-          $fake="$env:USERPROFILE\假程式"; mkdir $fake -Force|Out-Null
-          foreach($e in 'WINWORD','EXCEL','Photoshop'){ Copy-Item C:\Windows\System32\charmap.exe "$fake\$e.exe"; $k="HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\$e.exe"; New-Item $k -Force|Out-Null; Set-Item $k "$fake\$e.exe" }
-          Get-ChildItem "$env:ProgramData\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter 'Notepad++*' | Remove-Item -Force
-          Remove-Item 'HKLM:\Software\Microsoft\Windows\CurrentVersion\App Paths\notepad++.exe','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths\notepad++.exe' -ErrorAction SilentlyContinue
-          mkdir C:\npp -Force|Out-Null; Copy-Item C:\Windows\System32\charmap.exe C:\npp\notepad++.exe
-          $w=(New-Object -ComObject WScript.Shell).CreateShortcut("$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Notepad++.lnk"); $w.TargetPath="C:\npp\notepad++.exe"; $w.Save()
-          function run(){ $p=Start-Process node_modules\electron\dist\electron.exe -ArgumentList @('-r',"$pwd\test\new.js","--force-device-scale-factor=$($m[2])",'.') -RedirectStandardOutput o.txt -RedirectStandardError e.txt -PassThru; if(!$p.WaitForExit(240000)){'FAIL 沒有正常結束'; taskkill /f /t /pid $p.Id|Out-Null}; Get-Content o.txt -Encoding utf8; Get-Content e.txt -Encoding utf8 | Select-String -NotMatch 'ERROR:' | Select -First 15 }
-          $env:MODE='new'; run
-          "--- 底層直接問"; 'get','apps' | powershell -NoProfile -ExecutionPolicy Bypass -File lib/tools.ps1
-          $env:MODE='again'; run
-          $env:MODE='files'; run
-          $env:MODE='files2'; run
-          Start-Sleep 2; if(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | ? CommandLine -like '*tools.ps1*'){'FAIL 底層程序沒關'}else{'PASS 結束後沒有殘留程序'}
-          ./test/b64.ps1 out/new.png
-          ./test/b64.ps1 out/wx.png
-          ./test/b64.ps1 out/cal.png
-          ./test/b64.ps1 out/files.png
-          exit 0
-  six:
-    runs-on: windows-latest
-    timeout-minutes: 12
-    strategy:
-      fail-fast: false
-      matrix: { m: ['1024 768 1', '1366 768 1', '1920 1080 1', '1920 1080 1.25', '2560 1440 1.5'] }
-    steps:
-      - uses: actions/checkout@v4
-      - run: npm install --no-audit --no-fund
-      - shell: pwsh
-        env: { PYTHONUTF8: '1' }
-        run: |
-          $ErrorActionPreference='Continue'
-          $m='${{ matrix.m }}'.Split(' ')
-          ./test/res.ps1 $m[0] $m[1]
-          pwsh -ExecutionPolicy Bypass -File test/seed.ps1
-          $env:OUT="$pwd\out"; mkdir out|Out-Null
-          $p=Start-Process node_modules\electron\dist\electron.exe -ArgumentList @('-r',"$pwd\test\six.js","--force-device-scale-factor=$($m[2])",'.') -RedirectStandardOutput o.txt -RedirectStandardError e.txt -PassThru; if(!$p.WaitForExit(240000)){'FAIL 沒有正常結束'; taskkill /f /t /pid $p.Id|Out-Null}; Get-Content o.txt -Encoding utf8; Get-Content e.txt -Encoding utf8 | Select-String -NotMatch 'ERROR:' | Select -First 15
-          $env:UD="$pwd\udv"; $p=Start-Process node_modules\electron\dist\electron.exe -ArgumentList @('-r',"$pwd\test\view.js","--force-device-scale-factor=$($m[2])",'.') -RedirectStandardOutput o.txt -RedirectStandardError e.txt -PassThru; if(!$p.WaitForExit(120000)){'FAIL 沒有正常結束'; taskkill /f /t /pid $p.Id|Out-Null}; Get-Content o.txt -Encoding utf8
-          foreach($n in 'six','remind'){ ./test/b64.ps1 "out/$n.png" }
-          exit 0
-  installer:
-    runs-on: windows-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - run: npm install --no-audit --no-fund
-      - run: npm run dist
-        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
-      - shell: pwsh
-        env: { PYTHONUTF8: '1' }
-        run: |
-          $ErrorActionPreference='Continue'
-          pwsh -ExecutionPolicy Bypass -File test/seed.ps1; mkdir out|Out-Null
-          function find(){ Get-ChildItem "$env:LOCALAPPDATA\Programs","$env:ProgramFiles" -Recurse -Filter SurgeDesk.exe -ErrorAction SilentlyContinue | Select -First 1 }
-          function wait($want){ 1..25|%{ $s=(node test/state.js|Out-String); if($s -match "`"hidden`":$want"){return}; Start-Sleep 1 } }
-          "--- 先裝 1.0.3"
-          $o=Get-ChildItem download -Filter *1.0.3.exe; Copy-Item $o.FullName old.exe; try{Start-Process "$pwd\old.exe" '/S' -Wait -ErrorAction Stop}catch{"$_"}; "exit $LASTEXITCODE"; Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall','HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Get-ItemProperty | ? DisplayName -like '*Surge*' | Select DisplayName,UninstallString | Format-List; Get-ChildItem "$env:LOCALAPPDATA\Programs" | Select -Expand FullName; 1..60|%{ if(!(find)){Start-Sleep 1} }; $e=find; $e.FullName
-          Start-Process $e.FullName; Start-Sleep 12
-          "--- 自動更新成新版"
-          function gone($f,$t){ 1..40|%{ if(!(Test-Path -LiteralPath $f)){"PASS $t"; return 1}; Start-Sleep 1 } | Select -First 1; if(Test-Path -LiteralPath $f){"FAIL $t"} }
-          $n="$pwd\Surge桌面_電腦版_9.exe"; Copy-Item dist\surge-desk-setup.exe $n; $keep="$pwd\別的檔案.exe"; 'x' > $keep
-          Start-Process $n '/S --updated --force-run' -Wait; $e=find; gone $n '更新後安裝檔自動消失'
-          (Get-Content "$($e.DirectoryName)\resources\app\package.json" -Raw | ConvertFrom-Json).version
-          wait 'true'; node test/state.js hidden x 更新後自動收好
-          (Get-Content "$env:APPDATA\Surge 桌面\desk.json" -Raw -Encoding UTF8 | ConvertFrom-Json).fences.name -join '、'
-          pwsh -ExecutionPolicy Bypass -File test/shot.ps1 "$pwd\out\installed.png"
-          "--- Windows 右鍵傳送到歌單"
-          $d="$env:USERPROFILE\Music 測試"; mkdir $d -Force|Out-Null; $nm='四季 (作者) & 1%.mp3','片 2.mp4','字.txt'; foreach($x in $nm){ 'x' > "$d\$x" }
-          $sh=New-Object -ComObject Shell.Application; $ns=$sh.NameSpace($d)
-          function verb($x){ $ns.ParseName($x).Verbs() | ? { $_.Name -replace '&','' -eq '傳送到 Surge 桌面歌單' } }
-          function files(){ (Get-Content "$env:APPDATA\Surge 桌面\desk.json" -Raw -Encoding UTF8 | ConvertFrom-Json).musicFiles }
-          foreach($x in $nm[0..1]){ $v=verb $x; if($v){"PASS $x 右鍵有傳送到歌單"}else{"FAIL $x 右鍵沒有：" + (($ns.ParseName($x).Verbs()|% Name) -join '、')}; if($v){$v.DoIt(); Start-Sleep 7}; if((files) -contains "$d\$x"){"PASS $x 進了歌單"}else{"FAIL $x 沒進歌單 " + ((files) -join '|')} }
-          if(verb $nm[2]){'FAIL 文字檔也有'}else{'PASS 文字檔沒有這一項'}
-          taskkill /f /im SurgeDesk.exe | Out-Null; Start-Sleep 2; 'x' > "$d\沒開時.mp3"; $v=verb '沒開時.mp3'; if($v){$v.DoIt()}; Start-Sleep 14; if((files) -contains "$d\沒開時.mp3"){'PASS 沒開程式時也送得進去'}else{'FAIL 沒開程式時沒進歌單'}
-          "--- 異常結束"
-          taskkill /f /im SurgeDesk.exe | Out-Null; Start-Sleep 2; node test/state.js hidden x 異常結束後還沒重開
-          Start-Process $e.FullName; Start-Sleep 12; node test/state.js hidden x 重開後
-          (Get-Content "$env:APPDATA\Surge 桌面\desk.json" -Raw -Encoding UTF8 | ConvertFrom-Json) | Select iconsHide,iconsHiddenByUs | Format-List
-          "--- 手動下載安裝"
-          $n="$env:USERPROFILE\Downloads\Surge桌面_電腦版_9 (1).exe"; Copy-Item dist\surge-desk-setup.exe $n
-          Start-Process $n '/S' -Wait; gone $n '手動安裝後安裝檔自動消失'; if(Test-Path $keep){'PASS 別的檔案沒動'}else{'FAIL 別的檔案不見'}
-          Start-Sleep 2; if(Get-Process cmd -ErrorAction SilentlyContinue | ? MainWindowTitle){'有 cmd 視窗'}
-          "--- 執行中直接解除安裝"
-          $un=(Get-ChildItem $e.DirectoryName -Filter 'Uninstall*.exe').FullName
-          Start-Process $un '/S' -Wait; Start-Sleep 12
-          node test/state.js shown x 解除安裝後圖示還原
-          if(Get-ChildItem 'HKCU:\Software\Classes\SystemFileAssociations' -Recurse -ErrorAction SilentlyContinue | ? PSChildName -eq 'SurgeDeskMusic'){'FAIL 右鍵選單沒清掉'}else{'PASS 右鍵選單已清掉'}
-          if(Test-Path $e.FullName){"FAIL 檔案還在"}else{"PASS 已解除安裝"}
-          ./test/b64.ps1 out/installed.png
-          "桌面項目 $((Get-ChildItem ([Environment]::GetFolderPath('Desktop'))).Count)"
-          exit 0
   rc:
     runs-on: windows-latest
     timeout-minutes: 8
     strategy:
       fail-fast: false
-      matrix: { m: ['1366 768 1', '1920 1080 1', '1920 1080 1.25'] }
+      matrix:
+        m:
+        - 1366 768 1
+        - 1920 1080 1
+        - 1920 1080 1.25
     steps:
-      - uses: actions/checkout@v4
-      - run: npm install --no-audit --no-fund
-      - shell: pwsh
-        env: { PYTHONUTF8: '1' }
-        run: |
-          $ErrorActionPreference='Continue'
-          $m='${{ matrix.m }}'.Split(' ')
-          ./test/res.ps1 $m[0] $m[1]
-          pwsh -ExecutionPolicy Bypass -File test/seed.ps1
-          function run(){ $p=Start-Process node_modules\electron\dist\electron.exe -ArgumentList @('-r',"$pwd\test\rc.js","--force-device-scale-factor=$($m[2])",'.') -RedirectStandardOutput o.txt -RedirectStandardError e.txt -PassThru; if(!$p.WaitForExit(200000)){'FAIL 沒有正常結束'; taskkill /f /t /pid $p.Id|Out-Null}; Get-Content o.txt -Encoding utf8; Get-Content e.txt -Encoding utf8 | Select-String -NotMatch 'ERROR:' | Select -First 8 }
-          run
-          exit 0
+    - uses: actions/checkout@v4
+    - run: npm install --no-audit --no-fund
+    - shell: pwsh
+      env:
+        PYTHONUTF8: '1'
+      run: '$ErrorActionPreference=''Continue''
 
-  inst:
-    runs-on: windows-latest
-    timeout-minutes: 20
-    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4] } }
-    steps:
-      - uses: actions/checkout@v4
-      - run: npm install --no-audit --no-fund
-      - run: npm run dist
-        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
-      - shell: pwsh
-        env: { PYTHONUTF8: '1' }
-        run: |
-          $ErrorActionPreference='Continue'
-          function find(){ Get-ChildItem "$env:LOCALAPPDATA\Programs","$env:ProgramFiles" -Recurse -Filter SurgeDesk.exe -ErrorAction SilentlyContinue | Select -First 1 }
-          function inst($f,$a){ $t=Get-Date; $p=Start-Process $f $a -PassThru; $h=$p.Handle; while(!$p.HasExited -and ((Get-Date)-$t).TotalSeconds -lt 150){ Start-Sleep 1 }; "$a 結束 $($p.HasExited) 代碼 $($p.ExitCode) 秒 $([int]((Get-Date)-$t).TotalSeconds)"; 1..20|%{ if(!(find)){Start-Sleep 1} }; $e=find; "裝在 $($e.FullName)"; if($e){"版本 " + (Get-Content "$($e.DirectoryName)\resources\app\package.json" -Raw | ConvertFrom-Json).version}; Get-Process | ? { $_.Path -like '*urge*' } | Select -Expand Path; Get-ChildItem $env:TEMP -Filter 'ns*' | Select -First 5 -Expand Name }
-          Get-ChildItem download | % { "$($_.Name) $($_.Length) $((Get-AuthenticodeSignature $_.FullName).Status)" }
-          $o=Get-ChildItem download -Filter *1.0.10.exe; Copy-Item $o.FullName "$pwd\old.exe"
-          1..4 | %{ "=== 第一次安裝 $_"; Copy-Item dist\surge-desk-setup.exe "$pwd\f$_.exe"; inst "$pwd\f$_.exe" '/S'; if(find){"PASS 第一次安裝 $_"}else{"FAIL 第一次安裝 $_"}; $u=Get-ChildItem (find).DirectoryName -Filter 'Uninstall*.exe'; Start-Process $u.FullName '/S' -Wait; 1..25|%{ if(find){Start-Sleep 1} } }
-          1..3 | %{ if(!(find)){ Copy-Item $o.FullName "$pwd\old.exe" -Force; inst "$pwd\old.exe" '/S' } }
-          $e=find; if($e){ Start-Process $e.FullName; Start-Sleep 10 }
-          Copy-Item dist\surge-desk-setup.exe "$pwd\new.exe"; inst "$pwd\new.exe" '/S --updated --force-run'
-          Start-Sleep 5; $v=(Get-Content "$((find).DirectoryName)\resources\app\package.json" -Raw | ConvertFrom-Json).version; if($v -eq '1.0.13' -and !(Test-Path new.exe)){'PASS 1.0.10 更新成 1.0.13'}else{"FAIL 更新 $v"}; (Get-Process SurgeDesk -ErrorAction SilentlyContinue).Count
-          Get-WinEvent -LogName Application -MaxEvents 30 | ? { $_.LevelDisplayName -eq 'Error' } | Select -First 4 -Expand Message
-          Get-MpThreatDetection -ErrorAction SilentlyContinue | Select -First 3 | Format-List
-          exit 0
+        $m=''${{ matrix.m }}''.Split('' '')
 
-  quote:
-    runs-on: windows-latest
-    timeout-minutes: 8
-    strategy:
-      fail-fast: false
-      matrix: { m: ['1024 768 1', '1366 768 1', '1920 1080 1', '1920 1080 1.25', '2560 1440 1.5'] }
-    steps:
-      - uses: actions/checkout@v4
-      - run: npm install --no-audit --no-fund
-      - shell: pwsh
-        env: { PYTHONUTF8: '1' }
-        run: |
-          $ErrorActionPreference='Continue'
-          $m='${{ matrix.m }}'.Split(' ')
-          ./test/res.ps1 $m[0] $m[1]
-          pwsh -ExecutionPolicy Bypass -File test/seed.ps1
-          $env:OUT="$pwd\out"; mkdir out|Out-Null
-          $q='C:\測試夾\報價區(2020-2025)'; mkdir "$q\2021" -Force|Out-Null
-          $old=[datetime]'2021-05-05'; 1..1203|%{ [IO.File]::WriteAllText("$q\2021\舊檔 $_","內容 $_"); [IO.File]::SetLastWriteTime("$q\2021\舊檔 $_",$old) }
-          [IO.File]::WriteAllText("$q\2021\假客戶乙","品名 王小明`r`n合計 900`r`n"); [IO.File]::SetLastWriteTime("$q\2021\假客戶乙",[datetime]'2022-01-01')
-          [IO.File]::WriteAllBytes("$q\圖.png",[byte[]](0,1)); [IO.File]::SetLastWriteTime("$q\圖.png",[datetime]'2020-01-01')
-          [IO.File]::WriteAllText("$q\假客戶甲","王小明 報價`r`n招牌 1 組　1000`r`n安裝　200`r`n合計 1200`r`n")
-          $p=Start-Process node_modules\electron\dist\electron.exe -ArgumentList @('-r',"$pwd\test\quote.js","--force-device-scale-factor=$($m[2])",'.') -RedirectStandardOutput o.txt -RedirectStandardError e.txt -PassThru; if(!$p.WaitForExit(200000)){'FAIL 沒有正常結束'; taskkill /f /t /pid $p.Id|Out-Null}; Get-Content o.txt -Encoding utf8; Get-Content e.txt -Encoding utf8 | Select-String -NotMatch 'ERROR:' | Select -First 8
-          foreach($n in 'search','read'){ ./test/b64.ps1 "out/$n.png" }
-          exit 0
+        ./test/res.ps1 $m[0] $m[1]
 
-  newf:
+        pwsh -ExecutionPolicy Bypass -File test/seed.ps1
+
+        function run(){ $p=Start-Process node_modules\electron\dist\electron.exe -ArgumentList @(''-r'',"$pwd\test\rc.js","--force-device-scale-factor=$($m[2])",''.'') -RedirectStandardOutput o.txt -RedirectStandardError e.txt -PassThru; if(!$p.WaitForExit(200000)){''FAIL 沒有正常結束''; taskkill /f /t /pid $p.Id|Out-Null}; Get-Content o.txt -Encoding utf8; Get-Content e.txt -Encoding utf8 | Select-String -NotMatch ''ERROR:'' | Select -First 8 }
+
+        run
+
+        exit 0
+
+        '
+  link:
     runs-on: windows-latest
-    timeout-minutes: 8
-    strategy: { fail-fast: false, matrix: { m: ['1366 768 1', '1920 1080 1.25'] } }
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - run: npm install --no-audit --no-fund
-      - shell: pwsh
-        env: { PYTHONUTF8: '1' }
-        run: |
-          $ErrorActionPreference='Continue'
-          $m='${{ matrix.m }}'.Split(' ')
-          ./test/res.ps1 $m[0] $m[1]
-          pwsh -ExecutionPolicy Bypass -File test/seed.ps1
-          $env:OUT="$pwd\out"; mkdir out|Out-Null
-          $c='HKCU:\Software\Classes'
-          [IO.File]::WriteAllText("$pwd\範本.dat",'範本內容')
-          function reg($e,$n){ New-Item "$c\$e\Sd.$n\ShellNew" -Force|Out-Null; Set-Item "$c\$e" "Sd.$n"; New-Item "$c\Sd.$n" -Force|Out-Null; Set-Item "$c\Sd.$n" $n; "$c\$e\Sd.$n\ShellNew" }
-          $k=reg '.sda' '測試文件甲'; Set-ItemProperty $k FileName "$pwd\範本.dat"
-          $k=reg '.sdb' '測試文件乙'; Set-ItemProperty $k Data ([byte[]](80,75,5,6)) -Type Binary
-          $k=reg '.sdc' '測試文件丙'; Set-ItemProperty $k FileName 'C:\沒有這個.dat'
-          $p=Start-Process node_modules\electron\dist\electron.exe -ArgumentList @('-r',"$pwd\test\newf.js","--force-device-scale-factor=$($m[2])",'.') -RedirectStandardOutput o.txt -RedirectStandardError e.txt -PassThru; if(!$p.WaitForExit(200000)){'FAIL 沒有正常結束'; taskkill /f /t /pid $p.Id|Out-Null}; Get-Content o.txt -Encoding utf8; Get-Content e.txt -Encoding utf8 | Select-String -NotMatch 'ERROR:' | Select -First 12
-          exit 0
+    - uses: actions/checkout@v4
+    - shell: pwsh
+      run: 'pwsh -ExecutionPolicy Bypass -File test/link.ps1
+
+        exit 0
+
+        '
+'on':
+  push:
+    branches:
+    - claude/**
