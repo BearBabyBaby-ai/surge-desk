@@ -2,6 +2,19 @@
 !macro customRemoveFiles
   ${ifNot} ${isUpdated}
     ExecWait '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --restore-icons'
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.mp3\shell\SurgeDeskMusic"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.m4a\shell\SurgeDeskMusic"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.aac\shell\SurgeDeskMusic"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.flac\shell\SurgeDeskMusic"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.wav\shell\SurgeDeskMusic"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.ogg\shell\SurgeDeskMusic"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.opus\shell\SurgeDeskMusic"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.wma\shell\SurgeDeskMusic"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.mp4\shell\SurgeDeskMusic"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.m4v\shell\SurgeDeskMusic"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.webm\shell\SurgeDeskMusic"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.mov\shell\SurgeDeskMusic"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.mkv\shell\SurgeDeskMusic"
   ${else}
     CreateDirectory "$PLUGINSDIR\old-install"
     Push ""

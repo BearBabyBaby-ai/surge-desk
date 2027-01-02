@@ -33,7 +33,7 @@ if (process.argv.includes('--restore-icons')) {
   app.exit(0); process.exit(0);
 }
 
-if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
+if (!app.requestSingleInstanceLock({ argv: process.argv })) { app.quit(); process.exit(0); }
 
 const page = (file) => path.join(U.dir(), file); // 畫面檔位置：有線上更新過就用更新檔，沒有就用內建
 const PRELOAD = path.join(__dirname, 'preload.js');
@@ -1076,7 +1076,26 @@ function musicItem(files) {
   const has = new Set(tracks.map((t) => t.file)), add = ok.filter((p) => !has.has(p));
   return [{ label: add.length ? '傳送到歌單' + (ok.length > 1 ? ` ${add.length} 首` : '') : '已經在歌單裡', enabled: add.length > 0, click: () => addMusic(add) }];
 }
+// Windows 右鍵選單（音樂、影片檔）：「傳送到 Surge 桌面歌單」→ 用 --add-music=檔案 叫起自己；解除安裝時由 build/installer.nsh 刪掉
+function musicArgs(argv) { // 不是從右鍵叫起的回 null
+  const a = argv.filter((x) => x.startsWith('--add-music='));
+  if (!a.length) return null;
+  return a.map((x) => x.slice(12)).filter((f) => { const x = path.extname(f).toLowerCase(); return (AUDIO.has(x) || VIDEO.has(x)) && fs.existsSync(f); });
+}
+function shellMenu() {
+  if (!app.isPackaged || process.platform !== 'win32') return;
+  const q = (s) => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"'), exe = process.execPath;
+  const reg = ['Windows Registry Editor Version 5.00', ''];
+  for (const x of [...AUDIO, ...VIDEO]) {
+    const k = `HKEY_CURRENT_USER\\Software\\Classes\\SystemFileAssociations\\${x}\\shell\\SurgeDeskMusic`;
+    reg.push(`[${k}]`, '@="傳送到 Surge 桌面歌單"', `"Icon"="${q(exe)}"`, '', `[${k}\\command]`, `@="${q(`"${exe}" "--add-music=%1"`)}"`, '');
+  }
+  const f = path.join(app.getPath('temp'), 'surge-desk-menu.reg');
+  try { fs.writeFileSync(f, '\ufeff' + reg.join('\r\n'), 'utf16le'); } catch (e) { return; }
+  require('child_process').execFile('reg.exe', ['import', f], { windowsHide: true }, () => fs.unlink(f, () => {}));
+}
 function addMusic(add) {
+  if (!add.length) return;
   store.set('musicSkip', store.get('musicSkip', []).filter((f) => !add.includes(f)));
   store.set('musicFiles', [...new Set([...store.get('musicFiles', []), ...add])]);
   scanMusic(); broadcast('music:tracks');
@@ -1361,7 +1380,7 @@ app.whenReady().then(() => {
   const tess = app.isPackaged ? path.join(process.resourcesPath, 'tessdata') : path.join(__dirname, 'tessdata');
   ocr.init(tess, path.join(app.getPath('userData'), 'tess-cache'));
   loadClips();
-  scanMusic();
+  scanMusic(); addMusic(musicArgs(process.argv) || []); shellMenu();
   createCapsule();
   createSide();
   refreshDesk().then(() => { // 讀不到桌面也要把原本的格子開出來
@@ -1389,7 +1408,7 @@ app.whenReady().then(() => {
   screen.on('display-added', layoutAll);
   screen.on('display-removed', layoutAll);
 });
-app.on('second-instance', () => togglePanel());
+app.on('second-instance', (e, argv, cwd, data) => { const m = musicArgs((data && data.argv) || argv); if (!m) togglePanel(); else if (store) addMusic(m); });
 app.on('window-all-closed', (e) => { if (!quitting) e.preventDefault(); });
 let restored = false;
 app.on('before-quit', (e) => {
