@@ -42,7 +42,7 @@ function render(my) {
   mm.title = info.min ? '放大（回到原本的位置和大小）' : '縮小';
   mm.setAttribute('aria-label', info.min ? '放大' : '縮小');
   $('ficon').innerHTML = ICON.folder;
-  $('name').textContent = info.name;
+  if ($('name')) $('name').textContent = info.name; // 正在改名時先不動
   $('path').classList.toggle('hide', !!info.cat);
   $('path').textContent = '對應資料夾　' + info.folder;
   $('path').title = info.folder || '';
@@ -58,7 +58,7 @@ function render(my) {
   body.innerHTML = '';
   if (items && items.error) { $('count').textContent = ''; body.append(h('div', { class: 'empty' }, items.error)); return; }
   $('count').textContent = items.length + ' 個';
-  if (!items.length) body.append(h('div', { class: 'empty' }, info.collect ? '按「收進散檔」把桌面檔案收進來' : info.cat ? '桌面上沒有這類項目' : '資料夾是空的'));
+  if (!items.length) body.append(h('div', { class: 'empty' }, info.collect ? '按「收進散檔」把桌面檔案收進來' : info.own ? '把桌面圖示拖進來' : info.cat ? '桌面上沒有這類項目' : '資料夾是空的'));
   for (const it of items) {
     const img = h('img', { alt: '' });
     const t = h('div', { class: 'tile' + (keep.has(it.path) ? ' sel' : ''), draggable: 'true', 'data-p': it.path, 'data-n': it.name, title: it.sys ? it.name : `${it.name}\n修改時間 ${fmtDate(it.mtime)}${it.isDir ? '' : '\n大小 ' + fmtSize(it.size)}` }, img, ...tileText(it, view));
@@ -163,6 +163,7 @@ $('head').addEventListener('contextmenu', (e) => { e.preventDefault(); sd.invoke
 sd.on('fence:changed', load);
 sd.on('fence:rename', () => {
   const name = $('name');
+  if (!name) return;
   const inp = h('input', { value: info.name, 'aria-label': '格子名稱' });
   name.replaceWith(inp);
   inp.focus(); inp.select();
