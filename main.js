@@ -222,7 +222,13 @@ function minFence(id, on) {
       if (!p) { // 真的沒有空位：這一格先縮小，它原本的位置一樣記著
         if (!x.min) { setR(x, b); x.min = true; setM(x, b); }
         const s = boundsOf(x);
-        p = layout.nearestFree(s, done, areaOf(s)) || s;
+        p = layout.nearestFree(s, done, areaOf(s));
+        if (!p) { // 螢幕太小，連縮小都沒位置：全部打開重新排列
+          for (const y of fences) y.min = false;
+          arrange(fences); store.set('fences', fences); layoutFences();
+          for (const y of fences) sendChanged(y.id);
+          return;
+        }
         setM(x, p);
       } else if (x.min) setM(x, p); else setR(x, p);
       done.push(p); putFence(x.id, p);
@@ -1457,10 +1463,12 @@ handle('tools:run', async (e, k) => {
   await tools.run(k);
   return stay;
 });
-handle('settings:get', () => ({ pins: pins(), iconsHide: store.get('iconsHide', true), autostart: store.get('autostart', true), collecting, quote: { on: !store.get('quoteOff'), dir: quoteAt && quoteAt.dir, picked: !!store.get('quoteDir'), spare: store.get('quoteSpare', '') }, linked: calLinks().length > 0, webOn: webos.on(), todo: tdState }));
+const CONTACT = 'bearbaby2025.ai@gmail.com';
+handle('settings:get', () => ({ contact: CONTACT, pins: pins(), iconsHide: store.get('iconsHide', true), autostart: store.get('autostart', true), collecting, quote: { on: !store.get('quoteOff'), dir: quoteAt && quoteAt.dir, picked: !!store.get('quoteDir'), spare: store.get('quoteSpare', '') }, linked: calLinks().length > 0, webOn: webos.on(), todo: tdState }));
 handle('settings:do', async (e, op, arg) => {
   const hide = () => { if (settingsWin && !settingsWin.isDestroyed()) settingsWin.hide(); };
   if (op === 'pin') { const p = pins(); store.set('pins', p.includes(arg) ? p.filter((k) => k !== arg) : [...p, arg]); broadcast('store:changed', 'pins'); placeSide(); layoutFences(); return; }
+  if (op === 'contact') { clipboard.writeText(CONTACT); shell.openExternal('mailto:' + CONTACT); return; }
   if (op === 'quoteOn') { store.set('quoteOff', !store.get('quoteOff')); await checkQuote(true); return; }
   if (op === 'quoteDir' || op === 'quoteSpare') { if (arg === 'auto') { store.set(op, ''); await checkQuote(true); return; } hide(); return pickQuote(op); }
   if (op === 'link') return linkCloud(arg);

@@ -41,7 +41,10 @@ async function draw() {
     ...pwRow(s),
     h('div', { class: 'sec' }, '其他'),
     sw('顯示桌面原本圖示', 'icons', !s.iconsHide), sw('開機自動啟動', 'autostart', s.autostart),
-    act('結束 Surge 桌面', 'quit'));
+    act('結束 Surge 桌面', 'quit'),
+    h('div', { class: 'sec' }, '關於'),
+    h('div', { class: 'row still' }, '作者', h('span', { class: 'k' }, '冠銘')),
+    h('button', { class: 'row', title: '寄信給作者（同時複製信箱）', onclick: (e) => { const k = e.currentTarget.querySelector('.k'); sd.invoke('settings:do', 'contact'); k.textContent = '已複製信箱'; setTimeout(() => { k.textContent = s.contact; }, 1500); } }, h('span', { class: 'nw' }, '聯絡作者'), h('span', { class: 'k' }, s.contact)));
 }
 sd.on('popup:shown', draw);
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') sd.invoke('popup:hide'); });
