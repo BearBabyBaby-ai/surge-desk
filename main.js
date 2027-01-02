@@ -513,6 +513,8 @@ function applyPlaced() {
 const orderKey = (f) => f.cat || f.id;
 function editOrder(fn) { const m = store.get('order', {}); fn(m); store.set('order', m); }
 function swapPath(a, b) { // 檔案換了位置或名字，記住的位置跟著換
+  const mf = store.get('musicFiles', []);
+  if (mf.includes(a)) { store.set('musicFiles', mf.map((p) => (p === a ? b : p))); scanMusic(); broadcast('music:tracks'); }
   const m = store.get('placed', {});
   if (m[a]) { m[b] = m[a]; delete m[a]; store.set('placed', m); }
   editOrder((o) => { for (const k of Object.keys(o)) o[k] = o[k].map((p) => (p === a ? b : p)); });
@@ -1066,6 +1068,19 @@ handle('note:cloud', async (e, id) => {
 let tracks = [];
 let musicState = { i: -1, playing: false, cur: 0, dur: 0 };
 const AUDIO = new Set(['.mp3', '.m4a', '.aac', '.flac', '.wav', '.ogg', '.opus', '.wma']);
+const VIDEO = new Set(['.mp4', '.m4v', '.webm', '.mov', '.mkv']); // 播放器放得出聲音的影片，只有自己傳送才進歌單
+// 圖示右鍵：音樂、影片傳送到歌單（只記位置，檔案不搬不複製）
+function musicItem(files) {
+  const ok = files.filter((p) => { const x = path.extname(p).toLowerCase(); return AUDIO.has(x) || VIDEO.has(x); });
+  if (!ok.length) return [];
+  const has = new Set(tracks.map((t) => t.file)), add = ok.filter((p) => !has.has(p));
+  return [{ label: add.length ? '傳送到歌單' + (ok.length > 1 ? ` ${add.length} 首` : '') : '已經在歌單裡', enabled: add.length > 0, click: () => addMusic(add) }];
+}
+function addMusic(add) {
+  store.set('musicSkip', store.get('musicSkip', []).filter((f) => !add.includes(f)));
+  store.set('musicFiles', [...new Set([...store.get('musicFiles', []), ...add])]);
+  scanMusic(); broadcast('music:tracks');
+}
 function scanMusic() {
   const root = store.get('musicFolder', app.getPath('music'));
   const out = [];
@@ -1203,6 +1218,7 @@ handle('file:menu', (e, id, paths) => {
     { label: '在檔案總管中顯示', visible: one && files.length > 0, click: () => shell.showItemInFolder(p) },
     { type: 'separator' },
     { label: '移到', submenu: store.get('fences', []).filter((f) => f.id !== id && (f.cat || files.length)).map((f) => ({ label: f.name.replace(/&/g, '&&'), click: () => moveItems(f.cat ? paths : files, f.id) })) },
+    ...musicItem(files),
     { label: '剪下' + n, visible: files.length > 0, click: () => fileops.toClipboard(files, true) },
     { label: '複製' + n, visible: files.length > 0, click: () => fileops.toClipboard(files, false) },
     { label: '重新命名', visible: one && files.length > 0, click: () => e.sender.send('file:rename', p) },
@@ -1300,9 +1316,7 @@ handle('music:open', async () => {
   const r = await dialog.showOpenDialog({ title: '選擇歌曲', properties: ['openFile', 'multiSelections'], defaultPath: store.get('musicFolder', app.getPath('music')), filters: [{ name: '音樂', extensions: [...AUDIO].map((x) => x.slice(1)) }] });
   if (r.canceled || !r.filePaths.length) return;
   const add = r.filePaths;
-  store.set('musicSkip', store.get('musicSkip', []).filter((f) => !add.includes(f)));
-  store.set('musicFiles', [...new Set([...store.get('musicFiles', []), ...add])]);
-  scanMusic(); broadcast('music:tracks');
+  addMusic(add);
   if (playerWin && !playerWin.isDestroyed()) playerWin.webContents.send('player:cmd', { op: 'play', file: add[0] });
 });
 handle('music:remove', (e, file) => {
