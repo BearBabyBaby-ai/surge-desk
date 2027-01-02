@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'">
+<title>報價</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+body { padding: 8px; }
+.card { height: 100%; background: #fffdf8; }
+.card-h { height: 48px; font-size: 16px; -webkit-app-region: drag; }
+.card-h .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.card-h .x { margin-left: auto; flex: none; width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 1px solid var(--s); background: rgba(255,255,255,.75); color: var(--t); cursor: pointer; -webkit-app-region: no-drag; }
+.info { flex: none; padding: 8px 18px 0; font-size: var(--f-small); color: var(--mut); }
+pre { flex: 1; min-height: 0; overflow: auto; margin: 8px 12px; padding: 12px 14px; border-radius: 14px; background: #fff; border: 1px solid var(--line); white-space: pre-wrap; word-break: break-word; font-family: inherit; font-size: 16px; line-height: 26px; user-select: text; cursor: text; outline: none; }
+.acts { flex: none; display: flex; gap: 10px; justify-content: flex-end; padding: 0 14px 14px; }
+</style>
+</head>
+<body>
+<section class="card cat-y">
+  <div class="card-h"><span class="name" id="name"></span><button class="x" id="x" title="關閉" aria-label="關閉"></button></div>
+  <div class="info" id="info"></div>
+  <pre id="t" tabindex="0"></pre>
+  <div class="acts"><button class="btn sm hide" id="npp">用 Notepad++ 開啟</button><button class="btn sm pri" id="copy">複製全文</button></div>
+</section>
+<script src="common.js"></script>
+<script src="quote.js"></script>
+</body>
+</html>

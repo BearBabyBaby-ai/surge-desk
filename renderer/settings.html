@@ -20,6 +20,9 @@ body { padding: 6px; }
 .row.on .sw { background: var(--teal); }
 .row.on .sw::after { left: 19px; }
 .row .k { margin-left: auto; font-size: var(--f-small); color: var(--mut); }
+.dir { padding-right: 8px; } .dir .pick { flex: 1; min-width: 0; height: 38px; display: flex; align-items: center; gap: 10px; border: 0; background: none; padding: 0; cursor: pointer; }
+.dir .pick .k { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; unicode-bidi: plaintext; min-width: 0; }
+.dir .btn { flex: none; margin: 0; padding: 0 10px; }
 </style>
 </head>
 <body>

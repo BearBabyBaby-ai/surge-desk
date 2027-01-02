@@ -23,11 +23,14 @@ $('bsort').addEventListener('click', () => sd.invoke('fence:pick', id, 'sort'));
 $('bview').addEventListener('click', () => sd.invoke('fence:pick', id, 'view'));
 
 let seq = 0;
+let more = () => {};
 let items = null, drawn = 0; // 上次讀到的內容、畫到第幾次讀取
 async function load() {
   const my = ++seq;
   const inf = await sd.invoke('fence:info', id);
-  const got = inf && await sd.invoke('fence:items', id);
+  const q = inf && inf.quote ? $('q').value.trim() : '';
+  if (q) $('count').textContent = '搜尋中…';
+  const got = inf && await sd.invoke('fence:items', id, q);
   if (my !== seq || !inf) return; // 讀取途中又有變動，只畫最新的
   info = inf; items = got;
   render(my);
@@ -45,6 +48,7 @@ function render(my) {
   $('ficon').innerHTML = ICON.folder;
   if ($('name')) $('name').textContent = info.name; // 正在改名時先不動
   $('path').classList.toggle('hide', !!info.cat);
+  $('qs').classList.toggle('hide', !info.quote);
   $('path').textContent = '對應資料夾　' + info.folder;
   $('path').title = info.folder || '';
   const head = $('head');
@@ -59,10 +63,10 @@ function render(my) {
   body.innerHTML = '';
   if (items && items.error) { $('count').textContent = ''; body.append(h('div', { class: 'empty' }, items.error)); return; }
   $('count').textContent = items.length + ' 個';
-  if (!items.length) body.append(h('div', { class: 'empty' }, info.collect ? '按「收進散檔」把桌面檔案收進來' : info.own ? '把桌面圖示拖進來' : info.cat ? '桌面上沒有這類項目' : '資料夾是空的'));
-  for (const it of items) {
+  if (!items.length) body.append(h('div', { class: 'empty' }, info.quote && $('q').value.trim() ? '找不到符合的報價' : info.collect ? '按「收進散檔」把桌面檔案收進來' : info.own ? '把桌面圖示拖進來' : info.cat ? '桌面上沒有這類項目' : '資料夾是空的'));
+  const add = (it) => {
     const img = h('img', { alt: '' });
-    const t = h('div', { class: 'tile' + (keep.has(it.path) ? ' sel' : ''), draggable: 'true', 'data-p': it.path, 'data-n': it.name, title: it.sys ? it.name : `${it.name}\n修改時間 ${fmtDate(it.mtime)}${it.isDir ? '' : '\n大小 ' + fmtSize(it.size)}` }, img, ...tileText(it, view));
+    const t = h('div', { class: 'tile' + (keep.has(it.path) ? ' sel' : ''), draggable: info.quote ? 'false' : 'true', 'data-p': it.path, 'data-n': it.name, title: it.sys ? it.name : `${it.name}\n修改時間 ${fmtDate(it.mtime)}${it.isDir ? '' : '\n大小 ' + fmtSize(it.size)}` }, img, ...tileText(it, view));
     t.addEventListener('click', (e) => {
       if (e.ctrlKey) { t.classList.toggle('sel'); last = t; } else if (e.shiftKey && last && last.isConnected) {
         const l = tiles(), a = l.indexOf(last), b = l.indexOf(t);
@@ -74,11 +78,14 @@ function render(my) {
       e.dataTransfer.setData(MIME, JSON.stringify(picked()));
       e.dataTransfer.effectAllowed = 'move';
     });
-    t.addEventListener('dblclick', () => sd.invoke('file:open', it.path));
+    t.addEventListener('dblclick', () => sd.invoke(info.quote ? 'quote:open' : 'file:open', it.path));
     body.append(t);
     const icon = () => sd.invoke('file:icon', it.path, true).then((u) => { if (u) img.src = u; });
     if (['xl', 'lg', 'tiles', 'content'].includes(view)) sd.invoke('file:thumb', it.path, it.mtime).then((u) => { if (u) img.src = u; else icon(); }, icon); else icon();
-  }
+  };
+  let n = 0; // 報價可能有幾千個，捲到哪裡畫到哪裡
+  more = (all) => { const to = all || !info.quote ? items.length : Math.min(items.length, n + 200); while (n < to) add(items[n++]); };
+  do more(); while (n < items.length && body.scrollHeight < top + body.clientHeight + 400);
   body.scrollTop = top;
   if (info.cat) requestAnimationFrame(() => { if (my === seq) sd.invoke('fence:shown', id, info.rev, body.querySelectorAll('.tile').length); });
 }
@@ -86,10 +93,14 @@ function render(my) {
 // 拖圖示：同一格換順序，拖到別格就移過去
 const body = $('body');
 let mark = null, before = null;
+body.addEventListener('scroll', () => { if (info && info.quote && body.scrollTop + body.clientHeight > body.scrollHeight - 600) more(); });
+let qt = null;
+$('q').addEventListener('input', () => { clearTimeout(qt); qt = setTimeout(() => { body.scrollTop = 0; load(); }, 250); });
+$('q').addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('q').value) { $('q').value = ''; load(); } });
 function unmark() { if (mark) mark.classList.remove('dl', 'dr'); mark = null; $('fence').classList.remove('over'); }
 addEventListener('dragover', (e) => {
   e.preventDefault();
-  const ours = e.dataTransfer.types.includes(MIME);
+  const ours = e.dataTransfer.types.includes(MIME) && !(info && info.quote); // 報價只讀，不收檔案
   e.dataTransfer.dropEffect = ours ? 'move' : 'none';
   if (!ours) return;
   unmark();
@@ -110,7 +121,7 @@ addEventListener('drop', (e) => {
   e.preventDefault();
   const d = e.dataTransfer.getData(MIME);
   unmark();
-  if (!d) return;
+  if (!d || info.quote) return;
   const paths = JSON.parse(d), all = tiles().map((t) => t.dataset.p);
   let b = before; // 放在自己選的那幾個前面時，改找後面第一個沒選的
   while (b && paths.includes(b.dataset.p)) b = b.nextElementSibling;
@@ -134,11 +145,12 @@ body.addEventListener('pointerdown', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.target.closest && e.target.closest('input')) return;
   const p = picked();
+  if (info && info.quote && ['Delete', 'F2'].includes(e.key)) return;
   if (e.key === 'Delete' && p.length) sd.invoke('file:delete', p);
   else if (e.key === 'F2' && p.length === 1) renameTile(p[0]);
-  else if (e.key === 'Enter' && p.length) p.forEach((x) => sd.invoke('file:open', x));
+  else if (e.key === 'Enter' && p.length) p.forEach((x) => sd.invoke(info.quote ? 'quote:open' : 'file:open', x));
   else if (e.key === 'Escape') tiles().forEach((t) => t.classList.remove('sel'));
-  else if (e.ctrlKey && e.key.toLowerCase() === 'a') { e.preventDefault(); tiles().forEach((t) => t.classList.add('sel')); }
+  else if (e.ctrlKey && e.key.toLowerCase() === 'a') { e.preventDefault(); more(true); tiles().forEach((t) => t.classList.add('sel')); }
 });
 function renameTile(p) {
   const t = tiles().find((x) => x.dataset.p === p);

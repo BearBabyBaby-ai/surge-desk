@@ -23,6 +23,8 @@ function linkRow(s) {
   setTimeout(() => inp.focus(), 0);
   return [h('div', { class: 'row still' }, inp, h('button', { class: 'btn sm', onclick: go }, '連結')), msg];
 }
+// 選資料夾；選過的可以改回自動
+const dirRow = (label, op, text, set, reset) => h('div', { class: 'row still dir', title: text }, h('button', { class: 'pick', onclick: () => sd.invoke('settings:do', op) }, h('span', { class: 'nw' }, label), h('span', { class: 'k' }, text)), set && h('button', { class: 'btn sm k', onclick: async () => { await sd.invoke('settings:do', op, 'auto'); draw(); } }, reset));
 async function draw() {
   const s = await sd.invoke('settings:get');
   list.replaceChildren(
@@ -31,6 +33,9 @@ async function draw() {
     act(s.collecting ? '停止收進桌面散檔' : '收進桌面散檔', 'collect'),
     h('div', { class: 'sec' }, '桌面右側顯示'),
     ...[['lunar', '月曆'], ['weather', '天氣'], ['todo', '待辦'], ['memo', '隨記']].map(([k, n]) => sw(n, 'pin', s.pins.includes(k), k)),
+    h('div', { class: 'sec' }, '報價'),
+    sw('顯示報價', 'quoteOn', s.quote.on),
+    ...(s.quote.on ? [dirRow('報價資料夾', 'quoteDir', s.quote.dir || '沒找到，按這裡選', s.quote.picked, '自動找'), dirRow('備用資料夾', 'quoteSpare', s.quote.spare || '沒有報價資料夾時才讀', !!s.quote.spare, '不用')] : []),
     h('div', { class: 'sec' }, '月曆資料'),
     ...linkRow(s),
     ...pwRow(s),
