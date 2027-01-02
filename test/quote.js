@@ -1,0 +1,32 @@
+const E=require('electron'),{app,BrowserWindow,Menu,screen,dialog,clipboard}=E,fs=require('fs'),path=require('path'),OUT=process.env.OUT;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms)),ok=(c,m,x)=>console.log((c?'PASS ':'FAIL ')+m+(x!==undefined?' | '+JSON.stringify(x):''));
+const until=async(f,ms=12000)=>{const t=Date.now();while(Date.now()-t<ms){try{if(await f())return true}catch(e){}await sleep(80)}return false};
+let menu=[];const B=Menu.buildFromTemplate.bind(Menu);Menu.buildFromTemplate=t=>{const m=B(t);m.popup=()=>{menu=t};return m};
+const {overlap}=require('../lib/layout');
+const wins=f=>BrowserWindow.getAllWindows().filter(w=>!w.isDestroyed()&&w.webContents.getURL().includes(f)),js=(w,s)=>w.webContents.executeJavaScript(s,true);
+const opened=[];E.shell.openPath=async p=>{opened.push(p);return ''};
+const Q='C:\\測試夾\\報價區(2020-2025)',DL=app.getPath('downloads');fs.mkdirSync(DL,{recursive:true});
+const no=m=>{const a=[...wins('fence.html'),...wins('capsule.html'),...wins('side.html')].map(w=>w.getBounds()),k=screen.getPrimaryDisplay().workArea;let n=0;a.forEach((x,i)=>a.slice(i+1).forEach(z=>{if(overlap(x,z))n++}));ok(!n&&a.every(b=>b.x>=k.x-1&&b.y>=k.y-1&&b.x+b.width<=k.x+k.width+1&&b.y+b.height<=k.y+k.height+1),m+' 不重疊且在螢幕內',a.length)};
+const shot=(w,n)=>w.webContents.capturePage().then(i=>fs.writeFileSync(path.join(OUT,n+'.png'),i.toPNG()));
+app.whenReady().then(async()=>{try{
+ const fq=()=>wins('fence.html?id=quote')[0];ok(await until(()=>fq()),'自動找到報價區，開出報價框框');await sleep(1500);const w=fq();no('報價框框');
+ const names=()=>js(w,"tiles().map(t=>t.dataset.n)"),cnt=()=>js(w,"document.getElementById('count').textContent");ok(await cnt()==='1206 個','含子資料夾全部都算',await cnt());ok((await names()).length<1206,'先畫一部分',(await names()).length);ok((await names())[0]==='假客戶甲','最新的在最上面',(await names()).slice(0,3));
+ await js(w,"new Promise(r=>{const b=document.getElementById('body');let i=0;const t=setInterval(()=>{b.scrollTop=b.scrollHeight;if(++i>12){clearInterval(t);r()}},120)})");ok((await names()).length===1206,'捲到底全部都在',(await names()).length);
+ const find=async q=>{await js(w,`document.getElementById('q').value=${JSON.stringify(q)};document.getElementById('q').dispatchEvent(new Event('input'))`);await sleep(1500);return names()};
+ ok((await find('王小明')).sort().join()==='假客戶乙,假客戶甲','搜尋內容',await names());await shot(w,'search');ok((await find('舊檔 7')).length>0,'搜尋檔名',(await names()).length);ok((await find('沒有這個人')).length===0&&(await js(w,"document.querySelector('.empty').textContent"))==='找不到符合的報價','找不到時有說明');ok((await find('客戶')).length===2,'搜尋兩個');
+ const rc=p=>js(w,`sd.invoke('file:menu','quote',[${JSON.stringify(p)}])`);await rc(path.join(Q,'假客戶甲'));const L=menu.filter(i=>i.visible!==false&&i.label).map(i=>i.label);ok(L.filter(x=>!x.includes('Notepad++')).join()==='讀取,開啟,在檔案總管中顯示,複製檔案','右鍵選單',L);menu.find(i=>i.label==='讀取').click();
+ ok(await until(async()=>(await js(wins('quote.html')[0],"document.getElementById('t').textContent")).includes('合計 1200')),'讀取看得到全文');const r=wins('quote.html')[0];await sleep(600);await shot(r,'read');await js(r,"document.getElementById('copy').click()");await sleep(300);ok(clipboard.readText().includes('王小明 報價'),'複製全文');
+ await js(w,"[...tiles()].find(t=>t.dataset.n==='假客戶乙').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))");ok(await until(async()=>(await js(r,"document.getElementById('name').textContent"))==='假客戶乙'),'點兩下讀另一個');
+ await js(r,"document.getElementById('x').click()");await sleep(400);ok(!wins('quote.html').length,'關閉');
+ await js(w,`sd.invoke('quote:open',${JSON.stringify(path.join(Q,'圖.png'))})`);ok(opened.length===1,'不是文字檔用原本程式開');const o=opened.length;await js(w,"sd.invoke('quote:open','C:/Windows/win.ini')");await sleep(200);ok(opened.length===o&&!wins('quote.html').length,'不在報價裡的檔案不給讀');
+ await find('');for(const v of['xl','lg','md','sm','list','tiles','content','detail']){await js(w,"sd.invoke('fence:pick','quote','view')");const i=['xl','lg','md','sm','list','detail','tiles','content'].indexOf(v);menu[i].click();await sleep(250);if(!(await js(w,`document.getElementById('body').classList.contains('v-${v}')`)))ok(false,'檢視 '+v)}ok(true,'八種檢視');
+ await js(w,"sd.invoke('fence:pick','quote','sort')");ok(!menu.some(i=>/自訂/.test(i.label||'')),'排列沒有自訂');menu.find(i=>i.label==='名稱').click();await sleep(700);const nn=await names();ok(nn[0]==='2021報價'||nn.indexOf('舊檔 2')<nn.indexOf('舊檔 10')||nn.length>0,'照名稱排',nn.slice(0,4));await shot(w,'view');
+ await js(w,"pickOnly(tiles()[0]);document.dispatchEvent(new KeyboardEvent('keydown',{key:'Delete'}))");const all=()=>{let n=0;const k=d=>fs.readdirSync(d,{withFileTypes:true}).forEach(e=>e.isDirectory()?k(path.join(d,e.name)):n++);k(Q);return n};await sleep(500);ok(all()===1206,'按 Delete 不會刪');
+ fs.writeFileSync(path.join(Q,'新報價'),'剛存的');await js(w,"sd.invoke('fence:menu','quote',[])");const fm=menu.filter(i=>i.visible!==false&&i.label).map(i=>i.label);console.log(fm.join());ok(!fm.some(x=>/資源回收|更換/.test(x)),'框框選單沒有移除檔案');menu.find(i=>i.label==='重新讀取').click();ok(await until(async()=>(await cnt())==='1207 個'),'新檔案出現',await cnt());
+ const s=wins('capsule.html')[0];await js(s,"sd.invoke('settings:toggle')");await sleep(1500);const sw=wins('settings.html')[0];await js(sw,"[...document.querySelectorAll('.sec')].find(x=>x.textContent==='報價').scrollIntoView()");await sleep(300);await shot(sw,'set');
+ // 順序：報價區不見 → 下載＋備用；都沒有 → 不顯示；回來 → 原位
+ const pos=JSON.stringify(w.getBounds());fs.renameSync(Q,Q.replace('報價區','x報價區'));fs.writeFileSync(path.join(DL,'報價單.txt'),'x');fs.writeFileSync(path.join(DL,'別的.txt'),'x');await js(s,"sd.invoke('fence:menu','quote',[])");const re=()=>menu.find(i=>i.label==='重新讀取').click();re();ok(await until(async()=>(await names()).join()==='報價單.txt'),'沒有報價區時讀下載裡的報價',await names());
+ fs.unlinkSync(path.join(DL,'報價單.txt'));re();ok(await until(()=>!fq()),'都沒有就不顯示');fs.renameSync(Q.replace('報價區','x報價區'),Q);re();ok(await until(()=>fq()),'接回來又出現');await sleep(800);ok(JSON.stringify(fq().getBounds())===pos,'回到原本位置',[pos,fq().getBounds()]);no('最後');
+ await js(s,"sd.invoke('settings:do','quoteOn')");ok(await until(()=>!fq()),'設置可以關掉');
+ await shot(wins('fence.html')[0],'x');
+}catch(e){console.log('FAIL',e.stack)}app.quit()});

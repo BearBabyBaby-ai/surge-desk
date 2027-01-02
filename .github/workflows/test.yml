@@ -192,3 +192,29 @@ jobs:
           function run(){ $p=Start-Process node_modules\electron\dist\electron.exe -ArgumentList @('-r',"$pwd\test\rc.js","--force-device-scale-factor=$($m[2])",'.') -RedirectStandardOutput o.txt -RedirectStandardError e.txt -PassThru; if(!$p.WaitForExit(200000)){'FAIL 沒有正常結束'; taskkill /f /t /pid $p.Id|Out-Null}; Get-Content o.txt -Encoding utf8; Get-Content e.txt -Encoding utf8 | Select-String -NotMatch 'ERROR:' | Select -First 8 }
           run
           exit 0
+
+  quote:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix: { m: ['1024 768 1', '1366 768 1', '1920 1080 1', '1920 1080 1.25', '2560 1440 1.5'] }
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-audit --no-fund
+      - shell: pwsh
+        env: { PYTHONUTF8: '1' }
+        run: |
+          $ErrorActionPreference='Continue'
+          $m='${{ matrix.m }}'.Split(' ')
+          ./test/res.ps1 $m[0] $m[1]
+          pwsh -ExecutionPolicy Bypass -File test/seed.ps1
+          $env:OUT="$pwd\out"; mkdir out|Out-Null
+          $q='C:\測試夾\報價區(2020-2025)'; mkdir "$q\2021" -Force|Out-Null
+          $old=[datetime]'2021-05-05'; 1..1203|%{ [IO.File]::WriteAllText("$q\2021\舊檔 $_","內容 $_"); [IO.File]::SetLastWriteTime("$q\2021\舊檔 $_",$old) }
+          [IO.File]::WriteAllText("$q\2021\假客戶乙","品名 王小明`r`n合計 900`r`n"); [IO.File]::SetLastWriteTime("$q\2021\假客戶乙",[datetime]'2022-01-01')
+          [IO.File]::WriteAllBytes("$q\圖.png",[byte[]](0,1)); [IO.File]::SetLastWriteTime("$q\圖.png",[datetime]'2020-01-01')
+          [IO.File]::WriteAllText("$q\假客戶甲","王小明 報價`r`n招牌 1 組　1000`r`n安裝　200`r`n合計 1200`r`n")
+          $p=Start-Process node_modules\electron\dist\electron.exe -ArgumentList @('-r',"$pwd\test\quote.js","--force-device-scale-factor=$($m[2])",'.') -RedirectStandardOutput o.txt -RedirectStandardError e.txt -PassThru; if(!$p.WaitForExit(200000)){'FAIL 沒有正常結束'; taskkill /f /t /pid $p.Id|Out-Null}; Get-Content o.txt -Encoding utf8; Get-Content e.txt -Encoding utf8 | Select-String -NotMatch 'ERROR:' | Select -First 8
+          foreach($n in 'search','read'){ ./test/b64.ps1 "out/$n.png" }
+          exit 0
