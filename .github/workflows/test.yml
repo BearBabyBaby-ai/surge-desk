@@ -148,6 +148,14 @@ jobs:
           wait 'true'; node test/state.js hidden x 更新後自動收好
           (Get-Content "$env:APPDATA\Surge 桌面\desk.json" -Raw -Encoding UTF8 | ConvertFrom-Json).fences.name -join '、'
           pwsh -ExecutionPolicy Bypass -File test/shot.ps1 "$pwd\out\installed.png"
+          "--- Windows 右鍵傳送到歌單"
+          $d="$env:USERPROFILE\Music 測試"; mkdir $d -Force|Out-Null; $nm='四季 (作者) & 1%.mp3','片 2.mp4','字.txt'; foreach($x in $nm){ 'x' > "$d\$x" }
+          $sh=New-Object -ComObject Shell.Application; $ns=$sh.NameSpace($d)
+          function verb($x){ $ns.ParseName($x).Verbs() | ? { $_.Name -replace '&','' -eq '傳送到 Surge 桌面歌單' } }
+          function files(){ (Get-Content "$env:APPDATA\Surge 桌面\desk.json" -Raw -Encoding UTF8 | ConvertFrom-Json).musicFiles }
+          foreach($x in $nm[0..1]){ $v=verb $x; if($v){"PASS $x 右鍵有傳送到歌單"}else{"FAIL $x 右鍵沒有：" + (($ns.ParseName($x).Verbs()|% Name) -join '、')}; if($v){$v.DoIt(); Start-Sleep 7}; if((files) -contains "$d\$x"){"PASS $x 進了歌單"}else{"FAIL $x 沒進歌單 " + ((files) -join '|')} }
+          if(verb $nm[2]){'FAIL 文字檔也有'}else{'PASS 文字檔沒有這一項'}
+          taskkill /f /im SurgeDesk.exe | Out-Null; Start-Sleep 2; 'x' > "$d\沒開時.mp3"; $v=verb '沒開時.mp3'; if($v){$v.DoIt()}; Start-Sleep 14; if((files) -contains "$d\沒開時.mp3"){'PASS 沒開程式時也送得進去'}else{'FAIL 沒開程式時沒進歌單'}
           "--- 異常結束"
           taskkill /f /im SurgeDesk.exe | Out-Null; Start-Sleep 2; node test/state.js hidden x 異常結束後還沒重開
           Start-Process $e.FullName; Start-Sleep 12; node test/state.js hidden x 重開後
@@ -160,6 +168,7 @@ jobs:
           $un=(Get-ChildItem $e.DirectoryName -Filter 'Uninstall*.exe').FullName
           Start-Process $un '/S' -Wait; Start-Sleep 12
           node test/state.js shown x 解除安裝後圖示還原
+          if(Get-ChildItem 'HKCU:\Software\Classes\SystemFileAssociations' -Recurse -ErrorAction SilentlyContinue | ? PSChildName -eq 'SurgeDeskMusic'){'FAIL 右鍵選單沒清掉'}else{'PASS 右鍵選單已清掉'}
           if(Test-Path $e.FullName){"FAIL 檔案還在"}else{"PASS 已解除安裝"}
           ./test/b64.ps1 out/installed.png
           "桌面項目 $((Get-ChildItem ([Environment]::GetFolderPath('Desktop'))).Count)"
