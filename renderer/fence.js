@@ -85,7 +85,7 @@ function render(my) {
   };
   let n = 0; // 報價可能有幾千個，捲到哪裡畫到哪裡
   more = (all) => { const to = all || !info.quote ? items.length : Math.min(items.length, n + 200); while (n < to) add(items[n++]); };
-  do more(); while (n < items.length && body.scrollHeight < top + body.clientHeight + 400);
+  do more(); while (!info.min && n < items.length && body.scrollHeight < top + body.clientHeight + 400);
   body.scrollTop = top;
   if (info.cat) requestAnimationFrame(() => { if (my === seq) sd.invoke('fence:shown', id, info.rev, body.querySelectorAll('.tile').length); });
 }

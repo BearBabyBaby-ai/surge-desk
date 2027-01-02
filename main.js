@@ -606,9 +606,13 @@ async function doQuote() {
     if (p) setR(f, p); else if (!f.min && !placeNew(f, placed)) { // 沒有空位就先縮小，不動使用者排好的框框
       const a = fenceArea(), s = fenceSize();
       setR(f, { x: a.x, y: a.y, width: s.w, height: s.h }); setM(f, a); f.min = true;
+      const s2 = boundsOf(f);
+      if (!layout.nearestFree(s2, placed, areaOf(s2))) { f.min = false; fences = [...fences, f]; arrange(fences); } // 連縮小都沒位置（螢幕很小）才全部重排
     }
-    store.set('fences', [...fences, f]);
-    createFence(f, resolved(store.get('fences', [])).get(QID));
+    if (!fences.includes(f)) fences = [...fences, f];
+    store.set('fences', fences);
+    createFence(f, resolved(fences).get(QID));
+    layoutFences();
     return;
   }
   if (f.folder !== folder) { f.folder = folder; store.set('fences', fences); }
