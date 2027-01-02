@@ -159,7 +159,7 @@ sd.on('file:rename', renameTile);
 
 $('mm').addEventListener('click', () => sd.invoke('fence:min', id, !info.min));
 dragWindow($('head'), (x, y) => sd.invoke('fence:drag', id, x, y), (x, y) => sd.invoke('fence:drop', id, x, y));
-$('head').addEventListener('contextmenu', (e) => { e.preventDefault(); sd.invoke('fence:menu', id); });
+$('head').addEventListener('contextmenu', (e) => { e.preventDefault(); sd.invoke('fence:menu', id, picked()); });
 sd.on('fence:changed', load);
 sd.on('fence:rename', () => {
   const name = $('name');
