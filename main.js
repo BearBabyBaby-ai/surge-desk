@@ -287,7 +287,7 @@ function createFence(f, b) {
   win.loadFile(page('fence.html'), { query: { id: f.id } });
   win.once('ready-to-show', () => { win.showInactive(); win32.pinToDesktop(win); });
   // Windows 的右鍵只會傳到視窗、不會傳到畫面裡，所以把滑鼠位置交給 fence.js 看是按在圖示還是框框
-  win.on('system-context-menu', (e) => { e.preventDefault(); const p = screen.getCursorScreenPoint(), b = win.getBounds(); win.webContents.send('fence:ctx', p.x - b.x, p.y - b.y); });
+  win.on('system-context-menu', (e) => { e.preventDefault(); const p = screen.getCursorScreenPoint(), b = win.getBounds(); win.webContents.send('fence:ctx', [p.x - b.x, p.y - b.y]); });
   win.on('close', (e) => { if (f.cat && !quitting && !dropping.has(f.id)) e.preventDefault(); }); // 桌面圖示在裡面，不讓 Alt+F4 關掉
   win.webContents.on('render-process-gone', () => { shown.delete(f.id); showIcons(); if (!quitting) setTimeout(() => { if (!win.isDestroyed()) win.reload(); }, 1000); });
   win.on('closed', () => { shown.delete(f.id); dropping.delete(f.id); if (fenceWins.get(f.id) !== win) return; fenceWins.delete(f.id); spot.delete(f.id); unwatchFence(f.id); });

@@ -169,7 +169,7 @@ function ctx(x, y) {
   if (!t.classList.contains('sel')) pickOnly(t);
   sd.invoke('file:menu', id, picked());
 }
-sd.on('fence:ctx', ctx);
+sd.on('fence:ctx', (p) => ctx(p[0], p[1]));
 addEventListener('contextmenu', (e) => { e.preventDefault(); ctx(e.clientX, e.clientY); });
 sd.on('fence:changed', load);
 sd.on('fence:rename', () => {
